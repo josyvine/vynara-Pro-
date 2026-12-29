@@ -93,3 +93,16 @@
 # ==========================================
 -keep class tunnel.** { *; }
 -keep class go.** { *; }
+
+# ==========================================
+# Ktor CIO / Coroutines / kotlinx.io Runtime Preservation (Release APK Fix)
+# ==========================================
+-keep class io.ktor.** { *; }
+-dontwarn io.ktor.**
+-keep class kotlinx.io.** { *; }
+-dontwarn kotlinx.io.**
+-keep class kotlinx.coroutines.** { *; }
+-dontwarn kotlinx.coroutines.**
+-keepclassmembers class kotlinx.coroutines.** { *; }
+-keep class org.slf4j.** { *; }
+-dontwarn org.slf4j.**
