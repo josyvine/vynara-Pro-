@@ -1,0 +1,275 @@
+PROJECT BRIEF: Convert Vynara Pro (Single-File HTML / Three.js r170) into a Tri-Mode Kotlin Android App (Mode 1: Existing API Key UNTOUCHED + Mode 2: Built-In Gemini Tasks via Server & ngrok for Android 10+ + Mode 3: Native Jetpack AppFunctions 1.0.0 for Android 16+ / Google Play)
+
+=== 1. BRANDING, PACKAGE & FOLDER TREE (STRICT) ===
+- App Name: Vynara Pro
+- Display Title: "Vynara Pro — Live AI Procedural Builder"
+- Package / namespace / applicationId: com.vineyard.vynaraPro.app
+- NEVER use com.example or any previous app name anywhere in code, UI, comments, files, strings, tool names, or storage keys.
+- Required Android project folder tree:
+  VynaraPro/
+  ├── build.gradle.kts
+  ├── settings.gradle.kts
+  ├── app/
+  │   ├── build.gradle.kts
+  │   ├── libs/                              (optional tunnel.aar if using ngrok-go)
+  │   └── src/main/
+  │       ├── AndroidManifest.xml
+  │       ├── jniLibs/arm64-v8a/
+  │       │   └── libngrok.so                (if using Option A binary packaging)
+  │       ├── res/
+  │       │   ├── xml/
+  │       │   │   ├── network_security_config.xml
+  │       │   │   └── app_metadata.xml       (Mode 3 AppFunctions metadata)
+  │       │   ├── values/
+  │       │   │   ├── strings.xml            (app_name = "Vynara Pro" + AppFunctions display string)
+  │       │   │   └── bools.xml              (enable_app_functions = false for API 29-35)
+  │       │   └── values-v36/
+  │       │       └── bools.xml              (enable_app_functions = true for Android 16+)
+  │       ├── assets/
+  │       │   ├── index.html                 (my attached HTML, rebranded cleanly to Vynara Pro)
+  │       │   └── vendor/three/              (bundled Three.js 0.170.0 + addons)
+  │       └── java/com/vineyard/vynaraPro/app/
+  │           ├── MainActivity.kt
+  │           ├── BuildStepQueue.kt          (shared WebView bridge + persistent step queue for Mode 2 & Mode 3)
+  │           ├── VynaraServerService.kt     (Mode 2: Piece 1 Ktor CIO + Piece 2 ngrok)
+  │           ├── OAuthStore.kt              (Mode 2: EncryptedSharedPreferences + OAuth 2.1/PKCE)
+  │           ├── McpHandler.kt              (Mode 2: MCP 2025-11-25 StreamableHTTP handler)
+  │           └── VynaraAppFunctionService.kt (Mode 3: abstract @AppFunctionServiceEntryPoint for API 36+)
+  └── tunnel/                                (optional Go module for Option B)
+      └── tunnel.go
+
+=== 2. GOAL, SDK TARGETS & CORE RULES ===
+I am attaching my working single-file mobile web app ("Vynara Pro — Live AI Procedural Builder", HTML + CSS + Three.js r170).
+Note: If my attached HTML still contains an older display title, storage key, mesh group name, download filename suffix, or userData prefix, rename those labels/keys cleanly to Vynara Pro (e.g. localStorage key "vynara_pro_state_v1", mesh group "VynaraPro_GeneratedModel", filename suffix "-vynarapro.glb", userData prefix "_vynara") WITHOUT altering any logic.
+
+SDK & Build Requirements (Supports ALL 3 modes in ONE Play-ready project):
+- minSdk = 29 (Android 10 — my own test phone!)
+- targetSdk = 36 (Android 16 — required for Google Play & AppFunctions)
+- compileSdk = 37 (required by androidx.appfunctions 1.0.0)
+- Android Gradle Plugin (AGP) 9.1.0+ and Kotlin Symbol Processing (KSP) plugin configured
+- Java 11 bytecode (enable core library desugaring if needed)
+- Already have a paid Google Play Console developer account, so Mode 3 (.aab for Connected Console / Connected Apps Platform preview) is intended to ship on Play alongside Modes 1 & 2.
+
+CRITICAL NON-NEGOTIABLE RULES:
+1. ZERO recurring cost / ZERO quota on me as developer: NO central backend server, NO bundled developer Gemini API keys, NO bundled developer ngrok tokens. Every user uses their OWN credentials / own Gemini account.
+2. DO NOT alter, remove, refactor, or break ANY of my existing Gemini API key mode logic inside the HTML (keys pool, round-robin/failover/manual rotation, fetchLiveModels, fallback model, thinkingLevel, maxOutputTokens up to 1M, continuation handling, callGeminiStreamResilient, runBuildSession, startLiveBuild, resumeIncompleteBuild, auto-fix, auto-continue, floating draggable #log-fab diagnostic overlay, telemetry, Ping API).
+3. Wrap my HTML inside a Kotlin WebView so my UI, Three.js viewer, and API mode stay intact.
+4. Keep all 3 modes cleanly separated and feeding into the EXACT same Vynara Pro Three.js scene, BuildStepQueue.kt, and .GLB exporter:
+   - Mode 1: API Key Mode (Android 10–16+, UNTOUCHED, works immediately)
+   - Mode 2: Gemini Tasks + Embedded Server (Piece 1) + Embedded ngrok (Piece 2) (Android 10–16+, NO Termux, works immediately)
+   - Mode 3: Native Jetpack AppFunctions 1.0.0 (Android 16+ / API 36+, NO ngrok, NO server, NO URL pasting — activates via Google Connected Console / Connected Apps Platform review on Play)
+
+=== 3. HOW MY EXISTING HTML WORKS (PRESERVE THESE EXACT DETAILS) ===
+- Uses Three.js 0.170.0 via <script type="importmap"> importing:
+  - three
+  - three/addons/controls/OrbitControls.js
+  - three/addons/exporters/GLTFExporter.js
+  - three/addons/environments/RoomEnvironment.js
+  - three/addons/geometries/RoundedBoxGeometry.js
+- Stores settings & API keys in localStorage (rename key cleanly to "vynara_pro_state_v1")
+- Tabs: "builder", "code", "settings" (3-tab bottom nav) + floating draggable #log-fab / #log-overlay
+- Existing procedural engine functions/globals to reuse for Mode 2 & Mode 3:
+  - SYSTEM_INSTRUCTION (defines strict // @step: Title ... // @end and // @complete protocol, globals: THREE, root, state, helpers — update persona header inside prompt text to "Vynara Pro")
+  - buildRoot (THREE.Group), procState (shared state object), executedSteps (array)
+  - executeProceduralStep(stepObj, paceMs, allowAutoFrame) — executes step via new AsyncFunction('THREE','root','state','helpers', code)
+  - clearSceneRoot() / clearAllBuild()
+  - inspectStateSummary(procState)
+  - getSceneBoxSummary()
+  - computeSceneStats()
+  - frameObject(buildRoot, false) / computeBaseBoundingBox() / frameBoxGoal(box)
+  - exportGLB() and diagnostic .txt download (currently trigger <a download> on blob: URLs)
+  - #file-input (<input type="file" accept="image/*" hidden />)
+
+=== 4. OVERALL END-TO-END FLOW (ALL 3 DOORS) ===
+[User opens Vynara Pro Kotlin App (WebView loads HTML from assets/)]
+  |-- Door 1: API Key Mode (Android 10–16+, 100% UNCHANGED)
+  |     User adds their own Gemini API key in Settings -> types prompt or uploads reference image ->
+  |     HTML streams directly from generativelanguage.googleapis.com -> builds live -> exports .GLB.
+  |
+  |-- Door 2: Gemini Tasks + ngrok Mode (Android 10–16+, OPTIONAL, runs in VynaraServerService)
+  |     ONE-TIME SETUP:
+  |     1. User opens Settings -> "Gemini Tasks + ngrok" card (added BELOW existing API settings).
+  |     2. User enters their OWN free ngrok authtoken, static ngrok dev domain (e.g. my-name.ngrok-free.dev),
+  |        and creates a local approval PIN (plus optional OAuth Client ID/Secret).
+  |     3. User taps "Start Tasks Bridge" -> starts VynaraServerService (persistent notification with Stop button):
+  |        - Piece 1 starts Ktor CIO HTTP server bound strictly to 127.0.0.1:8080
+  |        - Piece 2 starts embedded ngrok forwarding https://<user-domain> -> http://127.0.0.1:8080
+  |     4. User copies https://<user-domain>/mcp and links it once at gemini.google.com/customize/connectors
+  |        ("+ Custom", optional "Additional settings -> Show more" Redirect URI + Client ID/Secret,
+  |        click "Visit" once on free ngrok warning page, enter PIN, Allow, Connect).
+  |     DAILY USE:
+  |     1. User taps Start in Vynara Pro (keep battery optimization disabled on Android 10 OEM phones).
+  |     2. In Gemini mobile app -> Task mode: "Using @VynaraPro, build a vintage lighthouse".
+  |     3. Gemini Tasks -> ngrok (Piece 2) -> Ktor server (Piece 1) -> BuildStepQueue -> WebView builds live ->
+  |        returns { ok, meshesAdded, bounds, stateSummary, error } back to Gemini -> user downloads .GLB.
+  |
+  |-- Door 3: Native Android 16+ AppFunctions Mode (NO ngrok, NO server, NO URL paste)
+        (Enabled only on Android 16+ / API 36+; works with Gemini after Google Connected Console approval & Play publish.)
+        1. User installs Vynara Pro from Google Play on an Android 16+ phone (no ngrok token or MCP URL setup needed!).
+        2. User opens Gemini Tasks and says e.g. "Build a vintage lighthouse in Vynara Pro".
+        3. Android 16+ OS binds directly via secure Binder IPC to VynaraAppFunctionService
+           (protected by android.permission.BIND_APP_FUNCTION_SERVICE).
+        4. Gemini calls getVynaraContract -> clearScene -> addBuildStep(title, code) -> finishBuild.
+        5. Because AppFunctions can execute even when Vynara Pro's UI/WebView is closed:
+           - BuildStepQueue ALWAYS saves steps persistently to local storage (JSON/Room file in filesDir).
+           - If the WebView is currently open & ready, BuildStepQueue executes live via CompletableDeferred and
+             returns exact { ok, meshesAdded, bounds, stateSummary, error } straight back to Gemini.
+           - If the WebView is closed/backgrounded, addBuildStep saves the step cleanly and returns
+             { ok: true, queued: true, executedLive: false, message: "Saved locally; open Vynara Pro to render & export .GLB" },
+             and MainActivity replays all pending queued steps automatically as soon as the user opens Vynara Pro!
+
+=== 5. TECHNICAL ENHANCEMENT PLAN (BUILD ALL OF THESE) ===
+
+A. WebView Wrapper (Kotlin, com.vineyard.vynaraPro.app, Android 10+ / minSdk 29)
+- Load HTML using androidx.webkit.WebViewAssetLoader over https://appassets.androidplatform.net/assets/index.html
+  (do NOT use file://, which breaks ES modules / importmap on Android 10).
+- Enable javaScriptEnabled = true and domStorageEnabled = true.
+- Bundle Three.js 0.170.0 + OrbitControls, GLTFExporter, RoomEnvironment, RoundedBoxGeometry locally inside
+  app/src/main/assets/vendor/three/ and point the <script type="importmap"> to those local paths so the APK works offline.
+- Implement WebChromeClient.onShowFileChooser so #file-input works with the Android gallery/file picker.
+- Add a clean download bridge (MediaStore / ACTION_CREATE_DOCUMENT) so .GLB export and diagnostic .txt log download save properly
+  to the user's Downloads folder (standard Android WebView ignores <a download> on blob: URLs).
+- Handle Back button cleanly (close #log-overlay first if open).
+- Keep network_security_config.xml allowing cleartext ONLY for 127.0.0.1 / localhost (never global HTTP).
+- Add a helper prompt button for ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS so Android 10 doesn't kill Mode 2 in background.
+
+B. Piece 1: Embedded HTTP MCP + OAuth 2.1 Server (Ktor CIO — Mode 2)
+- Run strictly on host = "127.0.0.1", port = 8080 inside VynaraServerService (never bind to 0.0.0.0).
+- Declare android:foregroundServiceType properly for Android 14–16 compliance.
+- Required routes:
+  1. GET /health -> {"ok": true, "webviewReady": <bool>, "steps": <count>}
+  2. GET /.well-known/oauth-protected-resource (and /.well-known/oauth-protected-resource/mcp)
+     -> MUST advertise "resource": "https://<userDomain>/mcp" and "authorization_servers": ["https://<userDomain>"] (NEVER localhost!).
+  3. GET /.well-known/oauth-authorization-server -> advertise authorization_endpoint, token_endpoint, registration_endpoint,
+     code_challenge_methods_supported: ["S256"].
+  4. POST /register -> Dynamic Client Registration (RFC 7591) so Gemini can auto-register, PLUS support a pre-registered
+     Client ID / Client Secret / whitelisted redirect URI mode (for Gemini's "Additional settings -> Show more").
+  5. GET /authorize (+ POST /authorize) -> simple mobile-friendly HTML consent page asking for the user's local PIN and "Allow Gemini" button.
+     Validate PKCE (S256), store short-lived auth code.
+  6. POST /token -> verify auth code + PKCE code_verifier, return strict application/json Bearer access_token + non-rotating refresh_token.
+     Preserve any scopes requested (including ACCESS_VIEW_MANAGE_MCP_CONTENT if sent).
+  7. POST /mcp -> require valid "Authorization: Bearer <token>". Speak MCP StreamableHTTP JSON-RPC (spec up to 2025-11-25, NO legacy SSE).
+     Handle "initialize", "notifications/initialized", "tools/list", "tools/call", and return descriptive JSON-RPC errors (not bare 500 crashes).
+- Expose these 4 MCP Tools (mapped via BuildStepQueue to my existing Vynara Pro code, with accurate readOnlyHint / destructiveHint annotations):
+  1. get_vynara_contract (readOnlyHint: true)
+  2. clear_scene (destructiveHint: true)
+  3. run_build_step (destructiveHint: false) — inputs: title, code
+  4. finish_build (readOnlyHint: true)
+
+C. Piece 2: Embedded ngrok Engine (NO Termux — Mode 2)
+- Store user's ngrok authtoken, static dev domain, local PIN, and OAuth secrets in EncryptedSharedPreferences (never in localStorage or hardcoded).
+- Support launching ngrok inside VynaraServerService:
+  - Option A (easiest to build first): Package Linux ARM64 ngrok binary renamed to libngrok.so in app/src/main/jniLibs/arm64-v8a/
+    with android:extractNativeLibs="true", executed from applicationInfo.nativeLibraryDir via ProcessBuilder:
+    [nativeLibraryDir/libngrok.so, "http", "8080", "--authtoken=<token>", "--url=<domain>"]
+    (Android 10+ allows execve() from read-only nativeLibraryDir, NOT filesDir. Check Google Play 16 KB page-size alignment before uploading .aab to Play!)
+  - Option B (cleaner in-process / Play-friendly alternative via Go/GitHub Actions): Small Go wrapper using golang.ngrok.com/ngrok/v2
+    (ngrok.NewAgent(ngrok.WithAuthtoken(token)) + agent.Forward(ctx, ngrok.WithUpstream("http://127.0.0.1:8080"), ngrok.WithURL(domain)))
+    compiled with `gomobile bind -target=android ./tunnel` into tunnel.aar.
+- Gracefully stop BOTH Piece 1 (Ktor) and Piece 2 (ngrok) when the user taps Stop (in UI or notification action) or on Service.onDestroy().
+- Surface real-time status & logs (Stopped / Starting / Connected / Error + last stderr line) in the Settings card and in #log-overlay.
+
+D. Mode 3: Native Jetpack AppFunctions 1.0.0 (Android 16+ / API 36+ — NO ngrok, NO server)
+Use ONLY the STABLE androidx.appfunctions 1.0.0 API (released Nov 18, 2026) — DO NOT use removed alpha APIs!
+- Dependencies (in app/build.gradle.kts):
+  - implementation("androidx.appfunctions:appfunctions:1.0.0")
+  - ksp("androidx.appfunctions:appfunctions-compiler:1.0.0")
+  - IMPORTANT: Do NOT add removed "appfunctions-service" artifact and do NOT set old "appfunctions:aggregateAppFunctions" KSP arg.
+- Entry point class (VynaraAppFunctionService.kt):
+  - Annotate with @RequiresApi(36) and
+    @AppFunctionServiceEntryPoint(
+        serviceName = "VynaraAppFunctionService",
+        appFunctionXmlFileName = "vynara_app_function_service"
+    )
+    extending abstract AppFunctionService().
+  - Note: KSP generates the concrete VynaraAppFunctionService subclass and XML schema (vynara_app_function_service.xml) — register the generated subclass manually in AndroidManifest.xml.
+  - IMPORTANT 1.0.0 API rules:
+    - Use @AppFunctionDeclaration(isDescribedByKDoc = true) — NOT old @AppFunction! isDescribedByKDoc MUST be set explicitly (no default value in 1.0.0).
+    - Do NOT add an AppFunctionContext first parameter (it was removed in alpha12; the service itself is a Context).
+    - Make all functions `suspend fun` and switch off the main thread for file/queue I/O (non-suspending functions run on the UI thread!).
+    - Annotate all custom param/return data classes with @AppFunctionSerializable(isDescribedByKDoc = true) and put clear KDoc on every property.
+    - Throw AppFunctionInvalidArgumentException on blank/invalid inputs so Gemini can self-correct.
+- Expose 4 AppFunctions (satisfies Google Connected Console's >=3 capability rule, backed by BuildStepQueue.kt):
+  1. getVynaraContract(): VynaraContractResponse
+     -> returns SYSTEM_INSTRUCTION rules + saved/live stateSummary + scene bounds + step count.
+  2. clearScene(): VynaraStatusResponse
+     -> clears persistent BuildStepQueue and live buildRoot/procState if WebView is open.
+  3. addBuildStep(params: BuildStepParams): VynaraStepResponse
+     -> validates non-blank title & code, persists step in BuildStepQueue; if WebView is active, runs live via CompletableDeferred (20s timeout) and returns { ok, queued, executedLive, meshesAdded, bounds, stateSummary, error }.
+  4. finishBuild(): VynaraStatusResponse
+     -> marks build complete, frames camera if WebView is open, returns scene stats & tells user to open Vynara Pro to view/export .GLB.
+- App metadata XML (app/src/main/res/xml/app_metadata.xml):
+  <AppFunctionAppMetadata
+      xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+      appfn:instructions="Vynara Pro is a procedural 3D builder. First call getVynaraContract to read the Three.js r170 step protocol (THREE, root, state, helpers), optionally call clearScene for a new model, call addBuildStep sequentially for each part, and call finishBuild when complete."
+      appfn:displayDescription="@string/vynara_appfn_display_desc" />
+  (IMPORTANT: attribute MUST be appfn:instructions, NOT the old pre-beta appfn:description!)
+- AndroidManifest.xml registration (safely gated off on Android 10–15 via bools.xml / values-v36/bools.xml):
+  <service
+      android:name="com.vineyard.vynaraPro.app.VynaraAppFunctionService"
+      android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
+      android:enabled="@bool/enable_app_functions"
+      android:exported="true"
+      tools:targetApi="36">
+      <property
+          android:name="android.app.appfunctions.schema"
+          android:value="app_functions_schema.xsd" />
+      <property
+          android:name="android.app.appfunctions.v2"
+          android:value="vynara_app_function_service.xml" />
+      <intent-filter>
+          <action android:name="android.app.appfunctions.AppFunctionService" />
+      </intent-filter>
+  </service>
+  <property
+      android:name="android.app.appfunctions.app_metadata"
+      android:resource="@xml/app_metadata" />
+- Add an optional user toggle / status row in Settings (Android 16+ only; shows "Requires Android 16+" on Android 10–15) calling AppFunctionManager.setAppFunctionEnabled(...) if supported (handle null return gracefully on unsupported devices, API 36+).
+- Note for Play / Connected Console submission:
+  - Note clearly in the instructions how to verify registration via `adb shell cmd app_function list-app-functions`, plus the 3 example prompts, 512x512 icon, Privacy Policy URL, and Terms URL needed when registering "Android MCP" in Google Connected Console (linked to my Play app com.vineyard.vynaraPro.app).
+  - Also note Google Play's AppFunctions API policy (mandatory April 14, 2027) and why executing arbitrary AI-generated JS must stay strictly sandboxed away from secrets and native bridges (consider mentioning future evolution to structured geometry commands if Play review flags raw JS execution).
+
+E. Minimal Additive Bridge Inside HTML (DO NOT Touch Existing API Logic)
+- Add ONLY:
+  1. A small window.__vynaraMcpBridge object exposing getContract(), clearScene(), runStep(title, code), finishBuild() calling my existing functions (shared by both Mode 2 and Mode 3 via BuildStepQueue.kt).
+  2. One new card inside the existing Settings tab: "Gemini Tasks Integration (Optional)" containing:
+     - Mode 2 section ("Tasks + ngrok — Android 10–16+"):
+       - ngrok Authtoken (password input), ngrok Static Domain, Local Approval PIN, optional OAuth Client ID/Secret + Redirect URI
+       - Start / Stop Bridge button + live status indicator + Copy MCP URL button + Battery Optimization button
+     - Mode 3 section ("Native AppFunctions — Android 16+ / No ngrok"):
+       - Read-only device status ("Active on Android 16+" vs "Not supported on this Android version — use Mode 1 or Mode 2") + optional enable/disable toggle on API 36+.
+  3. Rebrand display text/storage keys cleanly to Vynara Pro, while keeping all existing Mode 1 API Key Mode code completely untouched.
+
+F. Critical Security Requirements
+- In my existing HTML, executeProceduralStep() uses new AsyncFunction(...) in the same JS context as localStorage ("vynara_pro_state_v1").
+  When running untrusted/AI-generated code from Mode 1, Mode 2, or Mode 3:
+  - NO secret Kotlin @JavascriptInterface (ngrok token, PIN, OAuth secret, raw file write/delete) is exposed to AI-generated code.
+  - Ideally isolate AI-generated step execution (e.g., sandboxed <iframe sandbox="allow-scripts"> communicating via postMessage) or at minimum keep all Mode 2 secrets strictly in Kotlin EncryptedSharedPreferences (never stored in WebView localStorage).
+  - Mode 2: Verify Authorization Bearer token on every /mcp call and validate state + PKCE S256 on every /token call — never allow unauthenticated public access via ngrok.
+  - Mode 3: Keep android:permission="android.permission.BIND_APP_FUNCTION_SERVICE" on VynaraAppFunctionService and validate all LLM-supplied parameters before running/queuing.
+
+G. GPU Rendering & Android 10 Performance Requirements
+- Hardware-accelerated GPU rendering MUST be enabled so Three.js WebGL/WebGL2 runs on the phone's GPU (Adreno / Mali / PowerVR), NOT on slow CPU software rendering:
+  - Set android:hardwareAccelerated="true" explicitly on both <application> and <activity> in AndroidManifest.xml.
+  - Configure the WebView with View.LAYER_TYPE_HARDWARE (never force View.LAYER_TYPE_SOFTWARE).
+  - Keep heavy AI inference strictly in Google's cloud (0% local CPU/GPU load); GPU handles Three.js rendering (PBR lighting, RoomEnvironment, soft shadows, OrbitControls), while CPU handles procedural JS geometry/textures, .GLB export, image resizing, and lightweight Ktor/ngrok/AppFunctions bridge logic.
+- Preserve existing webglcontextlost and webglcontextrestored handlers in the HTML. In MainActivity.kt, handle onPause()/onResume() cleanly (keep VynaraServerService alive when switching to the Gemini app, avoid tearing down the WebView/GL context unnecessarily, and set android:configChanges="orientation|screenSize|keyboardHidden" so rotating the phone does not destroy the WebGL scene).
+- In the existing diagnostic logger (#log-overlay), keep logging the active GPU renderer string from WEBGL_debug_renderer_info and log a WARN message if a software renderer (e.g., SwiftShader or llvmpipe) is detected, advising the user to update Android System WebView from Google Play.
+- Optionally add a small viewer toggle (without touching Mode 1 API logic) for "Low-End GPU Mode" on older Android 10 devices (caps renderer pixelRatio to 1.5 and toggles shadow map on/off for smoother FPS).
+
+=== 6. WHAT I WANT YOU TO PRODUCE ===
+Please deliver this cleanly step by step (using package com.vineyard.vynaraPro.app everywhere):
+1. Complete VynaraPro/ project folder structure and Gradle files (settings.gradle.kts, build.gradle.kts with AGP 9.1.0+ & KSP, app/build.gradle.kts with minSdk 29 / targetSdk 36 / compileSdk 37 / appfunctions 1.0.0, AndroidManifest.xml with hardwareAccelerated="true" + VynaraAppFunctionService + app_metadata, res/xml/app_metadata.xml, res/values/bools.xml, res/values-v36/bools.xml, strings.xml, network_security_config.xml).
+2. Complete Kotlin code inside app/src/main/java/com/vineyard/vynaraPro/app/:
+   - MainActivity.kt (WebViewAssetLoader + WebView LAYER_TYPE_HARDWARE GPU setup + WebGL-safe lifecycle + file picker + .GLB/.txt save bridge + Back handling + Mode 2 & Mode 3 Settings bridge + pending queue auto-replay)
+   - BuildStepQueue.kt (persistent step queue + CompletableDeferred WebView bridge shared by Mode 2 & Mode 3)
+   - VynaraServerService.kt (Mode 2 Foreground Service: Piece 1 Ktor CIO MCP/OAuth server + Piece 2 ngrok launcher)
+   - OAuthStore.kt (EncryptedSharedPreferences + PKCE S256 + DCR + non-rotating refresh tokens + PIN verification)
+   - McpHandler.kt (MCP 2025-11-25 StreamableHTTP JSON-RPC handler for the 4 tools)
+   - VynaraAppFunctionService.kt (Mode 3 stable 1.0.0 @AppFunctionServiceEntryPoint + 4 @AppFunctionDeclaration suspend functions + @AppFunctionSerializable classes + KDoc descriptions)
+   - Optional tunnel/tunnel.go + gomobile build notes (if choosing Option B for ngrok).
+3. Exact minimal patch/additions to my attached Vynara Pro index.html (ONLY the __vynaraMcpBridge object, clean Vynara Pro text/key rename, local vendor importmap note, .GLB/.txt save hook, software-GPU warning / optional Low-End GPU toggle, and the new "Gemini Tasks Integration" Settings card — leaving all existing API key logic 100% untouched).
+4. Step-by-step instructions to:
+   - Build the APK/.aab (Android Studio and/or GitHub Actions, including 16 KB page-size check for Play).
+   - Test Mode 1 & Mode 2 on my Android 10 phone with gemini.google.com/customize/connectors.
+   - Test Mode 3 on an Android 16+ emulator/device (`adb shell cmd app_function list-app-functions`) and submit Vynara Pro (com.vineyard.vynaraPro.app) as an "Android MCP" app in Google Connected Console (including 3 suggested example prompts).
