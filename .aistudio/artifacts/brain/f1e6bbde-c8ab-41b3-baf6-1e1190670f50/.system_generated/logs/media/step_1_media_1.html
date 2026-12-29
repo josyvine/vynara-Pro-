@@ -1,0 +1,3640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" />
+  <title>FORGE 3D — Live AI Procedural Builder</title>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <style>
+    :root {
+      --bg: #090c12;
+      --bg-elev: #111621;
+      --bg-card: #151b28;
+      --bg-glass: rgba(15, 20, 31, 0.78);
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text: #eef2f9;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --accent-grad: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%);
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #fb7185;
+      --radius: 14px;
+      --radius-sm: 10px;
+      --nav-h: 62px;
+      --top-h: 50px;
+      --safe-b: env(safe-area-inset-bottom, 0px);
+      --safe-t: env(safe-area-inset-top, 0px);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100dvh;
+      max-height: 100dvh;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    /* Top Header */
+    .topbar {
+      flex-shrink: 0;
+      height: calc(var(--top-h) + var(--safe-t));
+      padding: var(--safe-t) 12px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: rgba(9, 12, 18, 0.92);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      z-index: 30;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--accent-grad);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      box-shadow: 0 4px 14px rgba(56, 189, 248, 0.25);
+    }
+
+    .brand-icon svg { width: 17px; height: 17px; color: #fff; }
+    .brand-text { font-weight: 700; font-size: 14px; letter-spacing: 0.04em; white-space: nowrap; }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--text-muted);
+      max-width: 44vw;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: pointer;
+    }
+
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex-shrink: 0; }
+    .status-pill.busy .status-dot { background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: pulse 1.1s infinite ease-in-out; }
+    .status-pill.warn .status-dot { background: var(--warn); }
+    .status-pill.err .status-dot { background: var(--err); }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.8); }
+    }
+
+    .topbar-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+      padding: 0;
+      flex-shrink: 0;
+    }
+    .icon-btn:hover { border-color: var(--border-strong); background: #1c2436; }
+    .icon-btn:active { transform: scale(0.94); }
+    .icon-btn.active { border-color: var(--accent); color: var(--accent); background: rgba(56, 189, 248, 0.12); }
+    .icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .icon-btn svg { width: 17px; height: 17px; }
+    .icon-btn.accent-outline { border-color: rgba(56, 189, 248, 0.45); color: var(--accent); }
+
+    /* Main Workspace */
+    .workspace { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+    .tab-panel { position: absolute; inset: 0; display: none; flex-direction: column; overflow: hidden; }
+    .tab-panel.active { display: flex; }
+
+    /* TAB 1: Builder Viewport */
+    #tab-builder { background: #0a0e16; }
+    #viewport { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+    #viewport canvas { display: block; width: 100% !important; height: 100% !important; outline: none; }
+
+    .viewport-drop-overlay {
+      position: absolute; inset: 10px; border-radius: 18px;
+      border: 2px dashed var(--accent); background: rgba(11, 18, 30, 0.82);
+      display: none; align-items: center; justify-content: center; flex-direction: column;
+      gap: 8px; z-index: 25; pointer-events: none; color: var(--accent); font-weight: 600; font-size: 15px;
+    }
+    .viewport-drop-overlay.show { display: flex; }
+
+    .empty-hint {
+      position: absolute; top: 44%; left: 50%; transform: translate(-50%, -50%);
+      width: min(90vw, 340px); text-align: center; padding: 18px 20px; border-radius: 18px;
+      background: rgba(13, 18, 28, 0.68); border: 1px solid var(--border);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); z-index: 5; transition: opacity 0.25s;
+    }
+    .empty-hint.hidden { opacity: 0; pointer-events: none; }
+    .empty-hint h2 { margin: 0 0 6px; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
+    .empty-hint p { margin: 0 0 12px; font-size: 12.5px; line-height: 1.45; color: var(--text-muted); }
+    .chip-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+    .sample-chip {
+      font-size: 11.5px; padding: 6px 10px; border-radius: 999px;
+      border: 1px solid var(--border); background: rgba(255, 255, 255, 0.04); color: var(--text); cursor: pointer;
+    }
+    .sample-chip:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* Live HUD Ticker */
+    .live-hud {
+      position: absolute; top: 10px; left: 10px; right: 58px; z-index: 12;
+      display: flex; flex-direction: column; gap: 6px; pointer-events: none;
+    }
+    .hud-bar {
+      pointer-events: auto; display: none; align-items: center; justify-content: space-between;
+      gap: 7px; padding: 7px 10px; border-radius: 12px; background: var(--bg-glass);
+      border: 1px solid var(--border); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); max-width: 470px;
+    }
+    .hud-bar.show { display: flex; }
+    .hud-bar.err { border-color: rgba(251, 113, 133, 0.55); }
+    .hud-bar.warn { border-color: rgba(251, 191, 36, 0.55); }
+    .hud-info { min-width: 0; flex: 1; }
+    .hud-step-title { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+    .hud-meta { font-size: 10.5px; color: var(--text-muted); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hud-progress { height: 2px; width: 100%; margin-top: 4px; border-radius: 2px; background: rgba(148, 163, 184, 0.16); overflow: hidden; display: none; }
+    .hud-bar.streaming .hud-progress { display: block; }
+    .hud-progress-fill { height: 100%; width: 42%; background: var(--accent-grad); animation: shimmer 1.2s infinite ease-in-out; }
+    @keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+
+    .hud-resume-btn {
+      display: none; height: 28px; padding: 0 9px; border-radius: 8px;
+      border: 1px solid rgba(52, 211, 153, 0.55); background: rgba(52, 211, 153, 0.18);
+      color: var(--ok); font-size: 11px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+    }
+    .hud-resume-btn.show { display: inline-flex; align-items: center; }
+
+    .mini-stream {
+      pointer-events: auto; display: none; max-width: 470px; max-height: 145px; overflow: auto;
+      border-radius: 12px; background: rgba(7, 10, 16, 0.88); border: 1px solid var(--border);
+      padding: 8px 10px; font-family: var(--mono); font-size: 10.5px; line-height: 1.45;
+      color: #a5f3fc; white-space: pre-wrap; word-break: break-word; backdrop-filter: blur(12px);
+    }
+    .mini-stream.show { display: block; }
+
+    /* Side Tool Rail */
+    .side-rail { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 7px; z-index: 12; }
+    .side-rail .icon-btn { width: 38px; height: 38px; background: var(--bg-glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+
+    /* Floating Composer */
+    .composer-wrap {
+      position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 14;
+      display: flex; flex-direction: column; gap: 7px; max-width: 720px; margin: 0 auto;
+    }
+    .composer-top-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; pointer-events: none; }
+    .mode-switch {
+      pointer-events: auto; display: inline-flex; padding: 3px; border-radius: 999px;
+      background: var(--bg-glass); border: 1px solid var(--border); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    }
+    .mode-btn { border: none; background: transparent; color: var(--text-muted); font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px; cursor: pointer; }
+    .mode-btn.active { background: var(--accent-grad); color: #fff; }
+
+    .img-preview-chip {
+      pointer-events: auto; display: none; align-items: center; gap: 8px; padding: 4px 8px 4px 4px;
+      border-radius: 12px; background: var(--bg-glass); border: 1px solid var(--border-strong);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); max-width: 220px;
+    }
+    .img-preview-chip.show { display: inline-flex; }
+    .img-preview-chip img { width: 36px; height: 36px; object-fit: cover; border-radius: 8px; background: #000; flex-shrink: 0; }
+    .img-preview-meta { font-size: 10.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .img-remove-btn {
+      width: 22px; height: 22px; border-radius: 50%; border: none; background: rgba(251, 113, 133, 0.2);
+      color: var(--err); cursor: pointer; display: grid; place-items: center; font-size: 14px; line-height: 1; padding: 0; flex-shrink: 0;
+    }
+
+    .composer {
+      display: flex; align-items: flex-end; gap: 8px; padding: 7px 8px; border-radius: 18px;
+      background: rgba(13, 18, 29, 0.88); border: 1px solid var(--border-strong);
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    }
+    .composer textarea {
+      flex: 1; border: none; background: transparent; color: var(--text); font-family: var(--sans);
+      font-size: 15px; line-height: 1.35; resize: none; max-height: 108px; min-height: 36px; padding: 7px 2px; outline: none;
+    }
+    .composer textarea::placeholder { color: var(--text-dim); }
+    .composer-btn {
+      width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--bg-card); color: var(--text-muted); display: grid; place-items: center; cursor: pointer; flex-shrink: 0; padding: 0;
+    }
+    .composer-btn:hover { color: var(--text); border-color: var(--border-strong); }
+    .composer-btn svg { width: 19px; height: 19px; }
+
+    .send-btn {
+      width: 42px; height: 40px; border-radius: 12px; border: none; background: var(--accent-grad); color: #fff;
+      display: grid; place-items: center; cursor: pointer; flex-shrink: 0; box-shadow: 0 4px 16px rgba(56, 189, 248, 0.35); padding: 0;
+    }
+    .send-btn.stop { background: linear-gradient(135deg, #fb7185, #e11d48); box-shadow: 0 4px 16px rgba(244, 63, 94, 0.35); }
+    .send-btn:active { transform: scale(0.94); }
+    .send-btn svg { width: 19px; height: 19px; }
+
+    /* Scrollable Tabs (Code & Settings) */
+    .scroll-pane { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 14px 12px 26px; }
+    .pane-inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .card-title { font-size: 13.5px; font-weight: 650; display: flex; align-items: center; gap: 7px; margin: 0; }
+    .card-sub { font-size: 11.5px; color: var(--text-muted); margin: 2px 0 0; line-height: 1.4; }
+
+    /* Metrics Grid */
+    .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .stat-box { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 9px 6px; text-align: center; }
+    .stat-val { font-size: 15px; font-weight: 700; font-family: var(--mono); color: var(--text); }
+    .stat-lbl { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; margin-top: 2px; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--bg-card); color: var(--text); font-size: 13px;
+      font-weight: 600; padding: 10px 14px; cursor: pointer; min-height: 40px; transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+    .btn:hover { border-color: var(--border-strong); background: #1c2436; }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+    .btn-primary { background: var(--accent-grad); border: none; color: #fff; box-shadow: 0 4px 16px rgba(56, 189, 248, 0.25); }
+    .btn-primary:hover { filter: brightness(1.06); }
+    .btn-ok { border-color: rgba(52, 211, 153, 0.5); color: var(--ok); background: rgba(52, 211, 153, 0.12); }
+    .btn-warn { border-color: rgba(251, 191, 36, 0.45); color: var(--warn); background: rgba(251, 191, 36, 0.1); }
+    .btn-danger { border-color: rgba(251, 113, 133, 0.35); color: var(--err); background: rgba(251, 113, 133, 0.08); }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn-row .btn { flex: 1; min-width: 120px; }
+
+    /* Step List */
+    .step-list { display: flex; flex-direction: column; gap: 7px; }
+    .step-item { border: 1px solid var(--border); background: var(--bg-card); border-radius: 10px; overflow: hidden; }
+    .step-item.err { border-color: rgba(251, 113, 133, 0.45); }
+    .step-item.running { border-color: rgba(56, 189, 248, 0.55); }
+    .step-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 11px; cursor: pointer; }
+    .step-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .step-badge { font-family: var(--mono); font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: rgba(52, 211, 153, 0.14); color: var(--ok); flex-shrink: 0; }
+    .step-item.running .step-badge { background: rgba(56, 189, 248, 0.18); color: var(--accent); }
+    .step-item.err .step-badge { background: rgba(251, 113, 133, 0.18); color: var(--err); }
+    .step-name { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .step-meta { font-size: 10.5px; color: var(--text-muted); font-family: var(--mono); flex-shrink: 0; }
+    .step-body { display: none; border-top: 1px solid var(--border); background: #0a0d14; padding: 10px; font-family: var(--mono); font-size: 11px; line-height: 1.5; color: #cbd5e1; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
+    .step-item.open .step-body { display: block; }
+    .step-err-msg { margin-bottom: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(251, 113, 133, 0.14); color: var(--err); font-size: 11px; }
+
+    /* Code Editor Area */
+    .code-editor {
+      width: 100%; min-height: 210px; max-height: 400px; resize: vertical; border-radius: 10px;
+      border: 1px solid var(--border); background: #070a10; color: #e2e8f0; font-family: var(--mono);
+      font-size: 12px; line-height: 1.5; padding: 10px; outline: none;
+    }
+    .code-editor:focus { border-color: var(--accent); }
+
+    /* Form Controls */
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+    .field:last-child { margin-bottom: 0; }
+    .field label { font-size: 12px; font-weight: 600; color: var(--text-muted); display: flex; align-items: center; justify-content: space-between; }
+    .field label span.mono-val { font-family: var(--mono); color: var(--accent); }
+    .field-note { font-size: 11px; color: var(--text-dim); line-height: 1.38; margin-top: 1px; }
+    .input-group { display: flex; gap: 7px; align-items: stretch; }
+    input[type="text"], input[type="password"], input[type="search"], input[type="number"], select {
+      width: 100%; min-height: 42px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--bg-card); color: var(--text); font-family: var(--sans); font-size: 16px; padding: 8px 11px; outline: none;
+    }
+    input[type="number"] { font-family: var(--mono); }
+    input:focus, select:focus { border-color: var(--accent); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); height: 26px; }
+
+    .preset-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 3px;
+    }
+    .preset-chip {
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 5px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .preset-chip:hover, .preset-chip.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.12);
+    }
+
+    .segmented { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 3px; border-radius: 10px; background: var(--bg-card); border: 1px solid var(--border); }
+    .segmented button { border: none; background: transparent; color: var(--text-muted); font-size: 11.5px; font-weight: 600; padding: 8px 6px; border-radius: 7px; cursor: pointer; }
+    .segmented button.active { background: rgba(56, 189, 248, 0.18); color: var(--accent); }
+
+    /* Key Ring List */
+    .key-list { display: flex; flex-direction: column; gap: 7px; margin-top: 10px; }
+    .key-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 10px; border-radius: 11px; background: var(--bg-card); border: 1px solid var(--border); }
+    .key-item.active { border-color: var(--accent); background: rgba(56, 189, 248, 0.08); }
+    .key-item.bad { border-color: rgba(251, 113, 133, 0.45); }
+    .key-item.limited { border-color: rgba(251, 191, 36, 0.45); }
+    .key-info { min-width: 0; flex: 1; }
+    .key-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .key-idx { font-family: var(--mono); font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: rgba(148, 163, 184, 0.15); color: var(--text-muted); }
+    .key-item.active .key-idx { background: var(--accent); color: #05111b; }
+    .key-label { font-size: 12.5px; font-weight: 600; }
+    .key-mask { font-family: var(--mono); font-size: 11px; color: var(--text-muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .key-status { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: rgba(52, 211, 153, 0.14); color: var(--ok); }
+    .key-status.limited { background: rgba(251, 191, 36, 0.16); color: var(--warn); }
+    .key-status.bad { background: rgba(251, 113, 133, 0.16); color: var(--err); }
+    .key-actions { display: flex; gap: 5px; flex-shrink: 0; }
+    .key-actions .icon-btn { width: 32px; height: 32px; }
+
+    /* Toggle Switch */
+    .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid rgba(148, 163, 184, 0.08); }
+    .toggle-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .toggle-text { font-size: 13px; }
+    .toggle-sub { font-size: 11px; color: var(--text-muted); }
+    .switch { position: relative; width: 42px; height: 24px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; inset: 0; border-radius: 999px; background: #273247; cursor: pointer; transition: background 0.2s; }
+    .slider::before { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
+    .switch input:checked + .slider { background: var(--accent); }
+    .switch input:checked + .slider::before { transform: translateX(18px); }
+
+    .spin { animation: spin 0.8s linear infinite; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    /* Footer Horizontal 3-Tab Nav */
+    .bottom-nav {
+      flex-shrink: 0; height: calc(var(--nav-h) + var(--safe-b)); padding: 0 8px var(--safe-b);
+      display: grid; grid-template-columns: repeat(3, 1fr); align-items: center;
+      background: rgba(9, 12, 18, 0.96); border-top: 1px solid var(--border);
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); z-index: 30;
+    }
+    .nav-btn {
+      position: relative; height: 52px; border: none; background: transparent; color: var(--text-muted);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+      font-size: 11px; font-weight: 600; cursor: pointer; border-radius: 12px; transition: color 0.15s, background 0.15s;
+    }
+    .nav-btn svg { width: 21px; height: 21px; }
+    .nav-btn.active { color: var(--accent); background: rgba(56, 189, 248, 0.08); }
+    .nav-badge {
+      position: absolute; top: 7px; right: calc(50% - 17px); width: 8px; height: 8px;
+      border-radius: 50%; background: var(--warn); display: none; border: 2px solid var(--bg);
+    }
+    .nav-badge.show { display: block; }
+    .nav-badge.err { background: var(--err); }
+    .nav-badge.live { background: var(--accent); animation: pulse 1s infinite; }
+
+    /* Floating Draggable Circular Diagnostic Log Bubble */
+    #log-fab {
+      position: fixed;
+      left: 14px;
+      top: 56%;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: rgba(13, 19, 31, 0.92);
+      border: 2px solid rgba(56, 189, 248, 0.55);
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+      color: var(--accent);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      z-index: 90;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      transition: box-shadow 0.2s, border-color 0.2s, background 0.2s;
+    }
+    #log-fab:active { cursor: grabbing; }
+    #log-fab svg { width: 20px; height: 20px; pointer-events: none; }
+    #log-fab-sub {
+      font-family: var(--mono);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: var(--text-muted);
+      line-height: 1;
+      pointer-events: none;
+    }
+    #log-fab.busy {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.6), 0 8px 26px rgba(0, 0, 0, 0.6);
+      animation: fabPulseCyan 1.6s infinite;
+    }
+    #log-fab.warn { border-color: var(--warn); color: var(--warn); }
+    #log-fab.err {
+      border-color: var(--err);
+      color: var(--err);
+      background: rgba(38, 13, 21, 0.94);
+      animation: fabPulseErr 1.4s infinite;
+    }
+    #log-fab.dragging { transform: scale(1.08); opacity: 0.92; animation: none !important; }
+    #log-fab.hidden { display: none !important; }
+    @keyframes fabPulseCyan {
+      0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.55), 0 8px 26px rgba(0,0,0,0.6); }
+      70% { box-shadow: 0 0 0 11px rgba(56, 189, 248, 0), 0 8px 26px rgba(0,0,0,0.6); }
+      100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0), 0 8px 26px rgba(0,0,0,0.6); }
+    }
+    @keyframes fabPulseErr {
+      0% { box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.6), 0 8px 26px rgba(0,0,0,0.6); }
+      70% { box-shadow: 0 0 0 12px rgba(251, 113, 133, 0), 0 8px 26px rgba(0,0,0,0.6); }
+      100% { box-shadow: 0 0 0 0 rgba(251, 113, 133, 0), 0 8px 26px rgba(0,0,0,0.6); }
+    }
+    #log-fab-badge {
+      position: absolute; top: -3px; right: -3px; min-width: 20px; height: 20px; padding: 0 5px;
+      border-radius: 999px; background: #1e293b; border: 1.5px solid var(--border-strong); color: var(--text);
+      font-family: var(--mono); font-size: 10px; font-weight: 700; display: none; align-items: center; justify-content: center; pointer-events: none;
+    }
+    #log-fab-badge.show { display: flex; }
+    #log-fab-badge.err { background: var(--err); border-color: #fff; color: #fff; }
+    #log-fab-badge.warn { background: var(--warn); border-color: #090c12; color: #090c12; }
+
+    /* Full-Screen Diagnostic Log Overlay */
+    #log-overlay {
+      position: fixed; inset: 0; z-index: 95; background: rgba(6, 9, 14, 0.985);
+      display: none; flex-direction: column; padding-top: var(--safe-t); padding-bottom: var(--safe-b); overflow: hidden;
+    }
+    #log-overlay.open { display: flex; animation: logOpen 0.18s ease-out; }
+    @keyframes logOpen { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+
+    .log-header {
+      flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); background: #0c111b;
+    }
+    .log-title-wrap { min-width: 0; }
+    .log-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 7px; letter-spacing: 0.01em; }
+    .log-subtitle { font-family: var(--mono); font-size: 10.5px; color: var(--text-muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .log-min-btn {
+      display: inline-flex; align-items: center; gap: 5px; height: 36px; padding: 0 12px; border-radius: 999px;
+      border: 1px solid rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.12);
+      color: var(--accent); font-size: 12px; font-weight: 650; cursor: pointer; flex-shrink: 0;
+    }
+    .log-min-btn svg { width: 15px; height: 15px; }
+
+    .telemetry-grid {
+      flex-shrink: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+      padding: 8px 12px; background: #0a0e17; border-bottom: 1px solid var(--border);
+    }
+    .tel-cell { background: #111827; border: 1px solid rgba(148, 163, 184, 0.14); border-radius: 8px; padding: 5px 7px; min-width: 0; }
+    .tel-k { font-size: 9px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-dim); }
+    .tel-v { font-family: var(--mono); font-size: 11px; font-weight: 650; color: var(--text); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tel-v.ok { color: var(--ok); }
+    .tel-v.warn { color: var(--warn); }
+    .tel-v.err { color: var(--err); }
+    .tel-v.accent { color: var(--accent); }
+
+    .log-controls { flex-shrink: 0; display: flex; flex-direction: column; gap: 7px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: #0c111b; }
+    .log-filters { display: flex; gap: 5px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+    .log-filters::-webkit-scrollbar { display: none; }
+    .log-chip {
+      flex-shrink: 0; border: 1px solid var(--border); background: #141c2b; color: var(--text-muted);
+      font-family: var(--mono); font-size: 10.5px; font-weight: 650; padding: 5px 9px; border-radius: 999px; cursor: pointer;
+    }
+    .log-chip.active { border-color: var(--accent); background: rgba(56, 189, 248, 0.16); color: var(--accent); }
+    .log-chip.err-chip.active { border-color: var(--err); background: rgba(251, 113, 133, 0.18); color: var(--err); }
+
+    .log-action-row { display: flex; gap: 6px; align-items: center; }
+    .log-search { flex: 1; min-height: 34px !important; height: 34px; padding: 4px 9px !important; font-size: 13px !important; font-family: var(--mono) !important; border-radius: 8px !important; }
+    .log-tool-btn {
+      height: 34px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--border); background: #141c2b;
+      color: var(--text); font-size: 11px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; white-space: nowrap;
+    }
+    .log-tool-btn.active { border-color: var(--accent); color: var(--accent); background: rgba(56, 189, 248, 0.12); }
+    .log-tool-btn.ping { border-color: rgba(52, 211, 153, 0.45); color: var(--ok); background: rgba(52, 211, 153, 0.1); }
+    .log-tool-btn.stop-req { border-color: rgba(251, 113, 133, 0.55); color: var(--err); background: rgba(251, 113, 133, 0.14); display: none; }
+    .log-tool-btn.stop-req.show { display: inline-flex; }
+
+    #log-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 8px 10px 24px; display: flex; flex-direction: column; gap: 5px; font-family: var(--mono); }
+    .log-entry { border: 1px solid rgba(148, 163, 184, 0.12); border-left: 3px solid #475569; background: #0d1320; border-radius: 8px; padding: 7px 9px; font-size: 11px; line-height: 1.42; word-break: break-word; }
+    .log-entry.cat-NET { border-left-color: #38bdf8; }
+    .log-entry.cat-STREAM { border-left-color: #818cf8; }
+    .log-entry.cat-PROC { border-left-color: #34d399; }
+    .log-entry.cat-SYS { border-left-color: #94a3b8; }
+    .log-entry.cat-WARN { border-left-color: #fbbf24; background: rgba(251, 191, 36, 0.06); }
+    .log-entry.cat-ERR { border-left-color: #fb7185; background: rgba(251, 113, 133, 0.08); border-color: rgba(251, 113, 133, 0.3); }
+
+    .log-row-head { display: flex; align-items: flex-start; gap: 6px; cursor: pointer; }
+    .log-ts { color: var(--text-dim); font-size: 9.5px; flex-shrink: 0; padding-top: 1px; }
+    .log-tag { font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 4px; background: rgba(148, 163, 184, 0.15); color: var(--text-muted); flex-shrink: 0; text-transform: uppercase; }
+    .log-entry.cat-NET .log-tag { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
+    .log-entry.cat-STREAM .log-tag { background: rgba(129, 140, 248, 0.18); color: #c7d2fe; }
+    .log-entry.cat-PROC .log-tag { background: rgba(52, 211, 153, 0.16); color: #6ee7b7; }
+    .log-entry.cat-WARN .log-tag { background: rgba(251, 191, 36, 0.2); color: #fde68a; }
+    .log-entry.cat-ERR .log-tag { background: rgba(251, 113, 133, 0.22); color: #fecdd3; }
+    .log-msg { color: var(--text); flex: 1; min-width: 0; }
+    .log-entry.cat-ERR .log-msg { color: #fecdd3; font-weight: 600; }
+    .log-entry.cat-WARN .log-msg { color: #fde68a; }
+    .log-expand-ind { font-size: 10px; color: var(--text-dim); flex-shrink: 0; }
+    .log-detail { display: none; margin-top: 6px; padding: 7px 8px; border-radius: 6px; background: #06090f; border: 1px solid rgba(148, 163, 184, 0.14); color: #cbd5e1; font-size: 10px; white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; }
+    .log-entry.open .log-detail { display: block; }
+    .log-hint { margin-top: 4px; padding: 5px 7px; border-radius: 6px; background: rgba(56, 189, 248, 0.1); color: #bae6fd; font-family: var(--sans); font-size: 11px; }
+
+    /* Toast */
+    #toast-wrap {
+      position: fixed; top: calc(var(--top-h) + var(--safe-t) + 10px); left: 50%; transform: translateX(-50%);
+      z-index: 110; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; width: min(92vw, 380px);
+    }
+    .toast {
+      padding: 9px 14px; border-radius: 12px; background: rgba(17, 22, 33, 0.96); border: 1px solid var(--border-strong);
+      color: var(--text); font-size: 12.5px; font-weight: 500; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+      backdrop-filter: blur(14px); text-align: center; animation: toastIn 0.2s ease-out;
+    }
+    .toast.ok { border-color: rgba(52, 211, 153, 0.5); color: #a7f3d0; }
+    .toast.err { border-color: rgba(251, 113, 133, 0.55); color: #fecdd3; }
+    .toast.warn { border-color: rgba(251, 191, 36, 0.5); color: #fde68a; }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(-8px) scale(0.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+    @media (max-width: 480px) {
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+      .two-col { grid-template-columns: 1fr; }
+      .status-pill { max-width: 34vw; font-size: 11px; }
+      .telemetry-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round">
+            <path d="M12 2 3 7v10l9 5 9-5V7l-9-5Z"/>
+            <path d="M12 22V12M3 7l9 5 9-5"/>
+          </svg>
+        </div>
+        <span class="brand-text">FORGE 3D</span>
+      </div>
+
+      <div id="status-pill" class="status-pill" title="Tap to open Diagnostic Log">
+        <span class="status-dot"></span>
+        <span id="status-text">Ready</span>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-reset-cam" class="icon-btn" title="Reset Camera">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>
+          </svg>
+        </button>
+        <button id="btn-autorotate" class="icon-btn" title="Toggle Auto-Rotate">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><circle cx="12" cy="12" r="2"/>
+          </svg>
+        </button>
+        <button id="btn-export-top" class="icon-btn accent-outline" title="Download GLB" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- TAB 1: BUILDER -->
+      <section id="tab-builder" class="tab-panel active">
+        <div id="viewport"></div>
+
+        <div id="drop-overlay" class="viewport-drop-overlay">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>
+          </svg>
+          <span>Drop reference image to build 3D</span>
+        </div>
+
+        <div id="empty-hint" class="empty-hint">
+          <h2>AI Live Procedural Builder</h2>
+          <p id="empty-hint-sub">Describe any object or upload a reference image. Gemini writes pure Three.js math on the fly with multi-key failover, auto-continuation, and thinking controls.</p>
+          <div id="empty-chips" class="chip-row">
+            <button class="sample-chip" data-prompt="A vintage lighthouse on a rocky cliff with spiral railing and rotating beacon lantern">Lighthouse</button>
+            <button class="sample-chip" data-prompt="A stylized mechanical spider robot with articulated curved legs, glowing optics, and brass chassis">Mech Spider</button>
+            <button class="sample-chip" data-prompt="A Japanese pagoda pavilion with curved tiled eaves, timber columns, stone steps, and warm lanterns">Pagoda</button>
+          </div>
+          <div id="empty-key-cta" style="display:none; margin-top:10px;">
+            <button id="btn-goto-settings" class="btn btn-primary" style="width:100%;">Add Gemini API Key in Settings</button>
+          </div>
+        </div>
+
+        <!-- Floating Live Build HUD -->
+        <div class="live-hud">
+          <div id="hud-bar" class="hud-bar">
+            <div class="hud-info">
+              <div id="hud-step-title" class="hud-step-title">Waiting…</div>
+              <div id="hud-meta" class="hud-meta">0 steps · 0 meshes · 0 tris</div>
+              <div class="hud-progress"><div class="hud-progress-fill"></div></div>
+            </div>
+            <button id="btn-hud-resume" class="hud-resume-btn" type="button" title="Continue building from existing 3D steps">Resume</button>
+            <button id="btn-toggle-stream" class="icon-btn" style="width:30px;height:30px;" title="Toggle Live Code Stream">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>
+              </svg>
+            </button>
+          </div>
+          <pre id="mini-stream" class="mini-stream"></pre>
+        </div>
+
+        <!-- Side Viewer Controls -->
+        <div class="side-rail">
+          <button id="btn-wireframe" class="icon-btn" title="Toggle Wireframe">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>
+            </svg>
+          </button>
+          <button id="btn-grid" class="icon-btn active" title="Toggle Floor Grid">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>
+            </svg>
+          </button>
+          <button id="btn-replay-rail" class="icon-btn" title="Replay Live Build" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="6 3 20 12 6 21 6 3"/>
+            </svg>
+          </button>
+          <button id="btn-clear-scene" class="icon-btn" title="Clear Scene" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Bottom Prompt + Reference Image Input -->
+        <div class="composer-wrap">
+          <div class="composer-top-row">
+            <div class="mode-switch" role="group" aria-label="Build Mode">
+              <button id="mode-new" class="mode-btn active" data-mode="new">New Build</button>
+              <button id="mode-refine" class="mode-btn" data-mode="refine">Refine</button>
+            </div>
+
+            <div id="img-preview-chip" class="img-preview-chip">
+              <img id="img-preview-el" alt="Reference preview" />
+              <span id="img-preview-meta" class="img-preview-meta">reference.jpg</span>
+              <button id="btn-remove-img" class="img-remove-btn" title="Remove reference image">&times;</button>
+            </div>
+          </div>
+
+          <div class="composer">
+            <input id="file-input" type="file" accept="image/*" hidden />
+            <button id="btn-upload-img" class="composer-btn" title="Upload Reference Image">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>
+              </svg>
+            </button>
+
+            <textarea id="prompt-input" rows="1" placeholder="Describe a 3D model or attach an image…"></textarea>
+
+            <button id="btn-send" class="send-btn" title="Build Live">
+              <svg id="send-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+              </svg>
+              <svg id="stop-icon" viewBox="0 0 24 24" fill="currentColor" style="display:none;">
+                <rect x="6" y="6" width="12" height="12" rx="2"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: CODE / STEPS / EXPORT -->
+      <section id="tab-code" class="tab-panel">
+        <div class="scroll-pane">
+          <div class="pane-inner">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Live Scene & Export</h3>
+                  <p class="card-sub">Everything below was authored and executed on the fly by Gemini.</p>
+                </div>
+              </div>
+              <div class="stats-grid" style="margin-bottom:12px;">
+                <div class="stat-box"><div id="stat-steps" class="stat-val">0</div><div class="stat-lbl">Steps</div></div>
+                <div class="stat-box"><div id="stat-meshes" class="stat-val">0</div><div class="stat-lbl">Meshes</div></div>
+                <div class="stat-box"><div id="stat-tris" class="stat-val">0</div><div class="stat-lbl">Triangles</div></div>
+                <div class="stat-box"><div id="stat-mats" class="stat-val">0</div><div class="stat-lbl">Materials</div></div>
+              </div>
+              <div class="btn-row">
+                <button id="btn-export-glb" class="btn btn-primary" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+                  </svg>
+                  Download .GLB
+                </button>
+                <button id="btn-resume-code" class="btn btn-ok" style="display:none;">Resume Build</button>
+                <button id="btn-replay-code" class="btn" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="6 3 20 12 6 21 6 3"/>
+                  </svg>
+                  Replay Live
+                </button>
+              </div>
+              <div class="btn-row" style="margin-top:8px;">
+                <select id="replay-speed" style="flex:1; min-width:120px; font-size:13px; min-height:38px;">
+                  <option value="0.5">Replay 0.5x (Slow)</option>
+                  <option value="1" selected>Replay 1x (Normal)</option>
+                  <option value="2">Replay 2x (Fast)</option>
+                </select>
+                <button id="btn-autofix" class="btn btn-warn" style="display:none;">Fix & Finish</button>
+                <button id="btn-copy-code" class="btn" disabled>Copy Code</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Procedural Build Timeline</h3>
+                  <p class="card-sub">Tap any step to inspect the exact Three.js code executed.</p>
+                </div>
+              </div>
+              <div id="step-list" class="step-list">
+                <div style="font-size:12.5px; color:var(--text-dim); text-align:center; padding:18px 8px;">
+                  No procedural steps executed yet. Start a build from the Builder tab.
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Full Live Script</h3>
+                  <p class="card-sub">Streamed directly from Gemini. You can edit any math and re-run live.</p>
+                </div>
+                <button id="btn-run-editor" class="btn" style="min-height:34px; padding:6px 12px; font-size:12px;">Re-Run Live</button>
+              </div>
+              <textarea id="code-editor" class="code-editor" spellcheck="false" placeholder="// @step: Example&#10;// AI-generated Three.js steps will stream here live...&#10;// @end"></textarea>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: SETTINGS -->
+      <section id="tab-settings" class="tab-panel">
+        <div class="scroll-pane">
+          <div class="pane-inner">
+            <!-- API Keys Pool Card -->
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Gemini API Keys Pool</h3>
+                  <p class="card-sub">Add multiple API keys (AIzaSy… or AQ.…). On error or quota limit, the engine circles keys and passes existing 3D data forward automatically.</p>
+                </div>
+                <button id="btn-cycle-key" class="btn" style="min-height:34px; padding:6px 10px; font-size:11.5px;" title="Manually circle to next API key">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M3 21v-5h5"/>
+                  </svg>
+                  Next Key
+                </button>
+              </div>
+
+              <div class="field">
+                <label for="api-key-input">Add Google Gemini API Key</label>
+                <div class="input-group">
+                  <input id="api-key-input" type="password" placeholder="AIzaSy… or AQ.…" autocomplete="off" />
+                  <button id="btn-toggle-key-vis" class="icon-btn" style="width:42px;height:42px;" title="Show/Hide Key">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="input-group" style="margin-bottom:12px;">
+                <input id="api-key-label" type="text" placeholder="Optional label (e.g. Account 1, Free Tier)" />
+                <button id="btn-add-key" class="btn btn-primary" style="flex-shrink:0; min-width:96px;">Add Key</button>
+              </div>
+
+              <div class="field">
+                <label>Key Rotation / Circle Mode</label>
+                <div class="segmented" id="rotation-mode">
+                  <button data-rot="round-robin">Round-Robin</button>
+                  <button data-rot="failover">Auto-Failover</button>
+                  <button data-rot="manual">Manual</button>
+                </div>
+              </div>
+
+              <div id="key-list" class="key-list"></div>
+            </div>
+
+            <!-- Live Model Fetching, Thinking Level & Output Length Card -->
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Live Gemini Models & Generation</h3>
+                  <p id="models-meta" class="card-sub">Tap the sync icon to fetch live models from your API key.</p>
+                </div>
+                <button id="btn-fetch-models" class="icon-btn accent-outline" style="width:40px;height:40px;" title="Fetch Live Models">
+                  <svg id="fetch-models-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                    <path d="M3 3v5h5"/>
+                    <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+                    <path d="M16 16h5v5"/>
+                  </svg>
+                </button>
+              </div>
+
+              <div class="field">
+                <label for="model-select">Primary Model</label>
+                <select id="model-select"></select>
+              </div>
+
+              <div class="field">
+                <label for="fallback-model-select">Backup Fallback Model (On 503 Overload / 404)</label>
+                <select id="fallback-model-select"></select>
+              </div>
+
+              <div class="field">
+                <label for="custom-model-input">Custom Model ID Override (Optional)</label>
+                <input id="custom-model-input" type="text" placeholder="e.g. gemini-4-hydrogen or gemini-4-helium" />
+              </div>
+
+              <div class="two-col" style="margin-bottom:12px;">
+                <div class="field" style="margin-bottom:0;">
+                  <label for="sel-thinking">Thinking level</label>
+                  <select id="sel-thinking">
+                    <option value="default">Default (Model Auto)</option>
+                    <option value="minimal">Minimal</option>
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="xhigh">Extra High</option>
+                  </select>
+                </div>
+
+                <div class="field" style="margin-bottom:0;">
+                  <label for="inp-max-tokens">Output length</label>
+                  <input id="inp-max-tokens" type="number" min="1024" max="1048576" step="1024" value="65536" inputmode="numeric" placeholder="65536" />
+                </div>
+              </div>
+
+              <div class="field">
+                <label>Quick Output Token Presets <span id="lbl-tokens-fmt" class="mono-val">65,536</span></label>
+                <div class="preset-chips" id="token-presets">
+                  <button type="button" class="preset-chip" data-tok="16384">16k</button>
+                  <button type="button" class="preset-chip" data-tok="32768">32k</button>
+                  <button type="button" class="preset-chip" data-tok="65536">65k</button>
+                  <button type="button" class="preset-chip" data-tok="131072">128k</button>
+                  <button type="button" class="preset-chip" data-tok="262144">256k</button>
+                  <button type="button" class="preset-chip" data-tok="1048576">1M</button>
+                </div>
+                <div class="field-note">Up to 1,048,576 on Gemini 4 models (responses past 65,536 continue automatically in multiple parts). Unsupported levels/limits automatically step down and retry.</div>
+              </div>
+
+              <div class="toggle-row">
+                <div>
+                  <div class="toggle-text">Show All generateContent Models</div>
+                  <div class="toggle-sub">Include preview/specialized endpoints</div>
+                </div>
+                <label class="switch">
+                  <input id="chk-all-models" type="checkbox" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Resilience, Build & Viewer Preferences -->
+            <div class="card">
+              <div class="card-head">
+                <h3 class="card-title">Resilience, Build & Viewer</h3>
+              </div>
+
+              <div class="field">
+                <label>Max Retry Rounds Across Keys (503 / 429) <span id="lbl-retries" class="mono-val">3</span></label>
+                <input id="rng-retries" type="range" min="1" max="5" step="1" value="3" />
+              </div>
+
+              <div class="field">
+                <label>Max Auto-Continue Passes (MAX_TOKENS) <span id="lbl-cont" class="mono-val">4</span></label>
+                <input id="rng-cont" type="range" min="1" max="8" step="1" value="4" />
+              </div>
+
+              <div class="field">
+                <label>Live Step Pacing Delay <span id="lbl-pacing" class="mono-val">350 ms</span></label>
+                <input id="rng-pacing" type="range" min="0" max="1500" step="50" value="350" />
+              </div>
+
+              <div class="field">
+                <label>Connection Timeout (Before Headers) <span id="lbl-timeout" class="mono-val">90 s</span></label>
+                <input id="rng-timeout" type="range" min="20" max="180" step="10" value="90" />
+              </div>
+
+              <div class="field">
+                <label>Generation Temperature <span id="lbl-temp" class="mono-val">0.45</span></label>
+                <input id="rng-temp" type="range" min="0" max="1.2" step="0.05" value="0.45" />
+              </div>
+
+              <div class="two-col">
+                <div class="field">
+                  <label for="sel-anim">Spawn Animation</label>
+                  <select id="sel-anim">
+                    <option value="pop">Pop Scale</option>
+                    <option value="rise">Rise & Fade</option>
+                    <option value="drop">Architectural Drop</option>
+                    <option value="none">Instant</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="sel-env">Studio Lighting</label>
+                  <select id="sel-env">
+                    <option value="dark">Studio Dark</option>
+                    <option value="daylight">Daylight Soft</option>
+                    <option value="sunset">Warm Sunset</option>
+                    <option value="blueprint">CAD Blueprint</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="sel-img-res">Reference Image Max Size</label>
+                <select id="sel-img-res">
+                  <option value="768">768 px (Fast Mobile)</option>
+                  <option value="1024">1024 px (Balanced)</option>
+                  <option value="1536">1536 px (High Detail)</option>
+                </select>
+              </div>
+
+              <div class="toggle-row">
+                <div>
+                  <div class="toggle-text">Auto-Fix & Continue on Errors</div>
+                  <div class="toggle-sub">Passes existing 3D steps + state to next key to repair & finish</div>
+                </div>
+                <label class="switch">
+                  <input id="chk-autofix" type="checkbox" checked />
+                  <span class="slider"></span>
+                </label>
+              </div>
+
+              <div class="toggle-row">
+                <div>
+                  <div class="toggle-text">Auto-Continue on MAX_TOKENS</div>
+                  <div class="toggle-sub">Seamless handoff to next API key when output cuts off</div>
+                </div>
+                <label class="switch">
+                  <input id="chk-autocont" type="checkbox" checked />
+                  <span class="slider"></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="card" style="padding:11px 14px;">
+              <p class="card-sub" style="margin:0;">
+                <strong>Privacy:</strong> Your Gemini API keys are stored only in this browser's <code>localStorage</code> and sent directly to <code>generativelanguage.googleapis.com</code>.
+                <button id="btn-reset-all" style="border:none;background:none;color:var(--err);font-weight:600;cursor:pointer;padding:0;margin-left:6px;">Clear All Saved Data</button>
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 3 Horizontal Footer Navigation Menu -->
+    <nav class="bottom-nav" aria-label="Primary Navigation">
+      <button class="nav-btn active" data-tab="builder">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+          <path d="M12 2 3 7v10l9 5 9-5V7l-9-5Z"/><path d="M12 22V12M3 7l9 5 9-5"/>
+        </svg>
+        <span>Builder</span>
+      </button>
+
+      <button class="nav-btn" data-tab="code">
+        <span id="badge-code" class="nav-badge"></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="14" y1="4" x2="10" y2="20"/>
+        </svg>
+        <span>Code</span>
+      </button>
+
+      <button class="nav-btn" data-tab="settings">
+        <span id="badge-settings" class="nav-badge"></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+          <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+          <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+          <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
+        </svg>
+        <span>Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- FLOATING DRAGGABLE CIRCULAR LOG BUBBLE -->
+  <button id="log-fab" type="button" aria-label="Open Diagnostic Log (Drag to move)">
+    <span id="log-fab-badge">0</span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="4 17 10 11 4 5"/>
+      <line x1="12" y1="19" x2="20" y2="19"/>
+    </svg>
+    <span id="log-fab-sub">LOG</span>
+  </button>
+
+  <!-- FULL-SCREEN DEEP DIAGNOSTIC LOG OVERLAY -->
+  <div id="log-overlay" role="dialog" aria-modal="true" aria-label="Deep Diagnostic Log">
+    <div class="log-header">
+      <div class="log-title-wrap">
+        <div class="log-title"><span>Deep Diagnostic Log</span></div>
+        <div id="log-subtitle" class="log-subtitle">0 events · 0 errors · Ready</div>
+      </div>
+      <button id="btn-log-minimize" class="log-min-btn" type="button" title="Minimize back to circle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/>
+          <line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>
+        </svg>
+        <span>Minimize</span>
+      </button>
+    </div>
+
+    <div class="telemetry-grid">
+      <div class="tel-cell"><div class="tel-k">Phase</div><div id="tel-phase" class="tel-v">IDLE</div></div>
+      <div class="tel-cell"><div class="tel-k">Elapsed / TTFB</div><div id="tel-time" class="tel-v">0.0s / —</div></div>
+      <div class="tel-cell"><div class="tel-k">HTTP / Key</div><div id="tel-http" class="tel-v">—</div></div>
+      <div class="tel-cell"><div class="tel-k">Model / Think</div><div id="tel-model" class="tel-v">—</div></div>
+      <div class="tel-cell"><div class="tel-k">TX / RX Stream</div><div id="tel-bytes" class="tel-v">0B / 0B</div></div>
+      <div class="tel-cell"><div class="tel-k">Pass / Out / Thk</div><div id="tel-chunks" class="tel-v">P1 / 65k / 0ch</div></div>
+    </div>
+
+    <div class="log-controls">
+      <div class="log-filters" id="log-filters">
+        <button class="log-chip active" data-flt="ALL">ALL</button>
+        <button class="log-chip err-chip" data-flt="ERR">ERR</button>
+        <button class="log-chip" data-flt="WARN">WARN</button>
+        <button class="log-chip" data-flt="NET">NET</button>
+        <button class="log-chip" data-flt="STREAM">STREAM</button>
+        <button class="log-chip" data-flt="PROC">PROC</button>
+        <button class="log-chip" data-flt="SYS">SYS</button>
+      </div>
+      <div class="log-action-row">
+        <input id="log-search" class="log-search" type="search" placeholder="Filter logs…" />
+        <button id="btn-log-ping" class="log-tool-btn ping" type="button" title="Test API reachability, key & model">Ping API</button>
+        <button id="btn-log-resume" class="log-tool-btn ping" type="button" style="display:none;">Resume</button>
+        <button id="btn-log-stop" class="log-tool-btn stop-req" type="button">Stop</button>
+      </div>
+      <div class="log-action-row">
+        <button id="btn-log-autoscroll" class="log-tool-btn active" type="button">Auto-Scroll</button>
+        <button id="btn-log-copy" class="log-tool-btn" type="button">Copy</button>
+        <button id="btn-log-download" class="log-tool-btn" type="button">Save .txt</button>
+        <button id="btn-log-clear" class="log-tool-btn" type="button" style="color:var(--err);">Clear</button>
+      </div>
+    </div>
+
+    <div id="log-list"></div>
+  </div>
+
+  <div id="toast-wrap"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+    const STORAGE_KEY = 'forge3d_state_v1';
+    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+
+    // ---------------------------------------------------------
+    // Persistent Settings & Multi-Key Rotation Store
+    // ---------------------------------------------------------
+    const defaultSettings = () => ({
+      keys: [],
+      activeKeyIndex: 0,
+      rotationMode: 'round-robin',
+      models: [],
+      selectedModel: 'gemini-4-hydrogen',
+      fallbackModel: 'auto', // 'auto' | 'none' | '<modelId>'
+      customModel: '',
+      showAllModels: false,
+      thinkingLevel: 'default', // 'default' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
+      maxOutputTokens: 65536, // 1024..1048576
+      pacingMs: 350,
+      reqTimeoutSec: 90,
+      maxRetryRounds: 3,
+      maxContinuations: 4,
+      animStyle: 'pop',
+      envPreset: 'dark',
+      imgMaxSize: 1024,
+      temperature: 0.45,
+      autoFix: true,
+      autoContinue: true,
+      logPos: null
+    });
+
+    function loadSettings() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaultSettings();
+        return { ...defaultSettings(), ...JSON.parse(raw) };
+      } catch {
+        return defaultSettings();
+      }
+    }
+
+    let settings = loadSettings();
+    function saveSettings() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch {}
+    }
+
+    function getActiveModelId() {
+      const custom = (settings.customModel || '').trim();
+      if (custom) return custom.replace(/^models\//, '');
+      return (settings.selectedModel || 'gemini-4-hydrogen').replace(/^models\//, '');
+    }
+
+    function clampMaxTokens(val) {
+      const n = Math.round(Number(val) || 65536);
+      return Math.min(Math.max(n, 1024), 1048576);
+    }
+
+    function getEffectiveMaxOutputTokens() {
+      return clampMaxTokens(settings.maxOutputTokens);
+    }
+
+    function getFallbackModelCandidates(primaryId) {
+      const list = [primaryId];
+      if (settings.fallbackModel === 'none') return list;
+
+      if (settings.fallbackModel && settings.fallbackModel !== 'auto') {
+        const fb = settings.fallbackModel.replace(/^models\//, '');
+        if (fb && fb !== primaryId) list.push(fb);
+        return list;
+      }
+
+      const filtered = getFilteredModels().map((m) => m.id).filter((id) => id !== primaryId);
+      for (const id of filtered) {
+        if (list.length >= 3) break;
+        list.push(id);
+      }
+      if (list.length === 1) {
+        for (const alt of ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-2.5-flash']) {
+          if (alt !== primaryId && !list.includes(alt)) list.push(alt);
+          if (list.length >= 2) break;
+        }
+      }
+      return list;
+    }
+
+    function maskKey(k) {
+      if (!k || k.length < 10) return '••••';
+      return `${k.slice(0, 6)}••••••${k.slice(-4)}`;
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function fmtBytes(n) {
+      if (!n || n < 1024) return `${n || 0}B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
+      return `${(n / (1024 * 1024)).toFixed(2)}MB`;
+    }
+
+    function fmtTokShort(n) {
+      const v = Number(n) || 0;
+      if (v >= 1000000) return `${(v / 1048576).toFixed(v % 1048576 === 0 ? 0 : 1)}M`;
+      if (v >= 1000) return `${Math.round(v / 1024)}k`;
+      return String(v);
+    }
+
+    const $ = (id) => document.getElementById(id);
+
+    // ---------------------------------------------------------
+    // Deep Diagnostic Logger + Floating Draggable Circle Bubble
+    // ---------------------------------------------------------
+    const MAX_LOGS = 450;
+    let diagLogs = [];
+    let logFilter = 'ALL';
+    let logSearch = '';
+    let logAutoScroll = true;
+    let logOverlayOpen = false;
+    let unreadErrCount = 0;
+    let unreadWarnCount = 0;
+    let totalErrCount = 0;
+    let totalWarnCount = 0;
+    let logRenderRaf = 0;
+    let lastLogTime = performance.now();
+
+    const telemetry = {
+      phase: 'IDLE',
+      phaseKind: '',
+      reqStartMs: 0,
+      ttfbMs: null,
+      httpStatus: '—',
+      keyLabel: '—',
+      model: '—',
+      thinking: 'default',
+      maxTok: 65536,
+      txBytes: 0,
+      rxBytes: 0,
+      chunks: 0,
+      thoughtChars: 0,
+      codeChars: 0,
+      passNum: 1
+    };
+
+    const logFab = $('log-fab');
+    const logFabBadge = $('log-fab-badge');
+    const logFabSub = $('log-fab-sub');
+    const logOverlay = $('log-overlay');
+    const logListEl = $('log-list');
+    const logSubtitleEl = $('log-subtitle');
+
+    function nowTimeStr() {
+      const d = new Date();
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}.${String(d.getMilliseconds()).padStart(3, '0')}`;
+    }
+
+    function updateTelemetryUI() {
+      const phaseEl = $('tel-phase');
+      phaseEl.textContent = telemetry.phase;
+      phaseEl.className = `tel-v ${telemetry.phaseKind || ''}`;
+
+      const elapsed = telemetry.reqStartMs > 0 ? ((performance.now() - telemetry.reqStartMs) / 1000).toFixed(1) + 's' : '0.0s';
+      const ttfb = telemetry.ttfbMs !== null ? `${telemetry.ttfbMs}ms` : (telemetry.reqStartMs > 0 && isBuilding ? 'wait…' : '—');
+      $('tel-time').textContent = `${elapsed} / ${ttfb}`;
+
+      $('tel-http').textContent = `${telemetry.httpStatus} · ${telemetry.keyLabel}`;
+      $('tel-http').className = `tel-v ${String(telemetry.httpStatus).startsWith('2') ? 'ok' : (/^[45]/.test(String(telemetry.httpStatus)) ? 'err' : '')}`;
+
+      const thLabel = telemetry.thinking && telemetry.thinking !== 'default' ? telemetry.thinking : 'auto';
+      $('tel-model').textContent = `${telemetry.model || getActiveModelId()} (${thLabel})`;
+      $('tel-bytes').textContent = `${fmtBytes(telemetry.txBytes)} / ${fmtBytes(telemetry.rxBytes)}`;
+      $('tel-chunks').textContent = `P${telemetry.passNum} / ${fmtTokShort(telemetry.maxTok)} / ${telemetry.thoughtChars}ch`;
+
+      $('btn-log-stop').classList.toggle('show', isBuilding);
+      $('btn-log-resume').style.display = (!isBuilding && canResumeBuild()) ? 'inline-flex' : 'none';
+      logSubtitleEl.textContent = `${diagLogs.length} events · ${totalErrCount} err · ${totalWarnCount} warn · ${navigator.onLine ? 'Online' : 'OFFLINE'}`;
+
+      logFab.classList.toggle('busy', isBuilding && unreadErrCount === 0);
+      if (isBuilding && telemetry.reqStartMs > 0) {
+        logFabSub.textContent = `${Math.floor((performance.now() - telemetry.reqStartMs) / 1000)}s`;
+      } else {
+        logFabSub.textContent = 'LOG';
+      }
+
+      if (unreadErrCount > 0) {
+        logFab.classList.add('err');
+        logFab.classList.remove('warn');
+        logFabBadge.textContent = unreadErrCount > 99 ? '99+' : String(unreadErrCount);
+        logFabBadge.className = 'show err';
+      } else if (unreadWarnCount > 0) {
+        logFab.classList.remove('err');
+        logFab.classList.add('warn');
+        logFabBadge.textContent = unreadWarnCount > 99 ? '99+' : String(unreadWarnCount);
+        logFabBadge.className = 'show warn';
+      } else {
+        logFab.classList.remove('err', 'warn');
+        if (diagLogs.length > 0 && !logOverlayOpen) {
+          logFabBadge.textContent = diagLogs.length > 99 ? '99+' : String(diagLogs.length);
+          logFabBadge.className = 'show';
+        } else {
+          logFabBadge.className = '';
+        }
+      }
+    }
+
+    function addLog(cat, msg, detail = null, hint = '') {
+      lastLogTime = performance.now();
+      let detailStr = '';
+      if (detail !== null && detail !== undefined) {
+        if (typeof detail === 'string') detailStr = detail;
+        else if (detail instanceof Error) detailStr = `${detail.name}: ${detail.message}\n${detail.stack || ''}`;
+        else {
+          try { detailStr = JSON.stringify(detail, null, 2); } catch { detailStr = String(detail); }
+        }
+      }
+
+      const entry = {
+        id: `l_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        ts: nowTimeStr(),
+        cat,
+        msg: String(msg),
+        detail: detailStr,
+        hint: String(hint || ''),
+        open: cat === 'ERR'
+      };
+
+      diagLogs.push(entry);
+      if (diagLogs.length > MAX_LOGS) diagLogs.shift();
+
+      if (cat === 'ERR') {
+        totalErrCount++;
+        if (!logOverlayOpen) unreadErrCount++;
+      } else if (cat === 'WARN') {
+        totalWarnCount++;
+        if (!logOverlayOpen) unreadWarnCount++;
+      }
+
+      updateTelemetryUI();
+      if (logOverlayOpen) scheduleLogRender();
+    }
+
+    function scheduleLogRender() {
+      if (logRenderRaf) return;
+      logRenderRaf = requestAnimationFrame(() => {
+        logRenderRaf = 0;
+        renderLogList();
+      });
+    }
+
+    function renderLogList() {
+      const q = logSearch.trim().toLowerCase();
+      const filtered = diagLogs.filter((e) => {
+        if (logFilter !== 'ALL' && e.cat !== logFilter) return false;
+        if (q && !`${e.cat} ${e.msg} ${e.detail} ${e.hint}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        logListEl.innerHTML = `<div style="text-align:center;color:var(--text-dim);padding:26px 12px;font-size:12px;">No matching log events.</div>`;
+        return;
+      }
+
+      const wasNearBottom = logListEl.scrollHeight - logListEl.scrollTop - logListEl.clientHeight < 60;
+      logListEl.innerHTML = filtered.map((e) => {
+        const hasDetail = !!(e.detail || e.hint);
+        return `
+          <div class="log-entry cat-${e.cat} ${e.open && hasDetail ? 'open' : ''}" data-log-id="${e.id}">
+            <div class="log-row-head">
+              <span class="log-ts">${e.ts}</span>
+              <span class="log-tag">${e.cat}</span>
+              <span class="log-msg">${escapeHtml(e.msg)}</span>
+              ${hasDetail ? `<span class="log-expand-ind">${e.open ? '▾' : '▸'}</span>` : ''}
+            </div>
+            ${hasDetail ? `
+              <div class="log-detail">
+                ${e.hint ? `<div class="log-hint"><strong>Hint:</strong> ${escapeHtml(e.hint)}</div>` : ''}
+                ${e.detail ? `<div style="margin-top:${e.hint ? '6px' : '0'}">${escapeHtml(e.detail)}</div>` : ''}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+
+      if (logAutoScroll && (wasNearBottom || filtered.length < 20)) {
+        logListEl.scrollTop = logListEl.scrollHeight;
+      }
+    }
+
+    logListEl.addEventListener('click', (e) => {
+      const head = e.target.closest('.log-row-head');
+      if (!head) return;
+      const item = head.parentElement;
+      const entry = diagLogs.find((x) => x.id === item.dataset.logId);
+      if (!entry || (!entry.detail && !entry.hint)) return;
+      entry.open = !entry.open;
+      item.classList.toggle('open', entry.open);
+      const ind = head.querySelector('.log-expand-ind');
+      if (ind) ind.textContent = entry.open ? '▾' : '▸';
+    });
+
+    function openLogOverlay() {
+      logOverlayOpen = true;
+      unreadErrCount = 0;
+      unreadWarnCount = 0;
+      logOverlay.classList.add('open');
+      logFab.classList.add('hidden');
+      updateTelemetryUI();
+      renderLogList();
+      if (logAutoScroll) requestAnimationFrame(() => { logListEl.scrollTop = logListEl.scrollHeight; });
+    }
+
+    function minimizeLogOverlay() {
+      logOverlayOpen = false;
+      logOverlay.classList.remove('open');
+      logFab.classList.remove('hidden');
+      clampFabPosition();
+      updateTelemetryUI();
+    }
+
+    function clampFabPosition(x = null, y = null) {
+      const size = 56, pad = 8;
+      const maxX = Math.max(pad, window.innerWidth - size - pad);
+      const maxY = Math.max(pad, window.innerHeight - size - 68);
+      const rect = logFab.getBoundingClientRect();
+      const targetX = x !== null ? x : (settings.logPos?.x ?? rect.left ?? 14);
+      const targetY = y !== null ? y : (settings.logPos?.y ?? rect.top ?? window.innerHeight * 0.56);
+      const cx = Math.min(Math.max(pad, targetX), maxX);
+      const cy = Math.min(Math.max(54, targetY), maxY);
+      logFab.style.left = `${cx}px`;
+      logFab.style.top = `${cy}px`;
+      logFab.style.right = 'auto';
+      logFab.style.bottom = 'auto';
+    }
+
+    if (settings.logPos && typeof settings.logPos.x === 'number') clampFabPosition(settings.logPos.x, settings.logPos.y);
+    else clampFabPosition(14, Math.round(window.innerHeight * 0.56));
+    window.addEventListener('resize', () => clampFabPosition());
+
+    let fabDrag = null;
+    logFab.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const rect = logFab.getBoundingClientRect();
+      fabDrag = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, origX: rect.left, origY: rect.top, moved: false };
+      try { logFab.setPointerCapture(e.pointerId); } catch {}
+    });
+
+    logFab.addEventListener('pointermove', (e) => {
+      if (!fabDrag || e.pointerId !== fabDrag.pointerId) return;
+      const dx = e.clientX - fabDrag.startX, dy = e.clientY - fabDrag.startY;
+      if (!fabDrag.moved && Math.hypot(dx, dy) > 8) {
+        fabDrag.moved = true;
+        logFab.classList.add('dragging');
+      }
+      if (fabDrag.moved) {
+        e.preventDefault();
+        clampFabPosition(fabDrag.origX + dx, fabDrag.origY + dy);
+      }
+    });
+
+    function endFabDrag(e) {
+      if (!fabDrag || e.pointerId !== fabDrag.pointerId) return;
+      const wasMoved = fabDrag.moved;
+      try { logFab.releasePointerCapture(e.pointerId); } catch {}
+      logFab.classList.remove('dragging');
+      if (wasMoved) {
+        const rect = logFab.getBoundingClientRect();
+        settings.logPos = { x: Math.round(rect.left), y: Math.round(rect.top) };
+        saveSettings();
+      } else {
+        openLogOverlay();
+      }
+      fabDrag = null;
+    }
+    logFab.addEventListener('pointerup', endFabDrag);
+    logFab.addEventListener('pointercancel', endFabDrag);
+
+    $('btn-log-minimize').addEventListener('click', minimizeLogOverlay);
+    $('status-pill').addEventListener('click', openLogOverlay);
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && logOverlayOpen) minimizeLogOverlay(); });
+
+    $('log-filters').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-flt]');
+      if (!btn) return;
+      logFilter = btn.dataset.flt;
+      document.querySelectorAll('#log-filters button').forEach((b) => b.classList.toggle('active', b === btn));
+      renderLogList();
+    });
+    $('log-search').addEventListener('input', (e) => { logSearch = e.target.value; renderLogList(); });
+    $('btn-log-autoscroll').addEventListener('click', (e) => {
+      logAutoScroll = !logAutoScroll;
+      e.currentTarget.classList.toggle('active', logAutoScroll);
+      if (logAutoScroll) logListEl.scrollTop = logListEl.scrollHeight;
+    });
+    $('btn-log-clear').addEventListener('click', () => {
+      diagLogs = []; totalErrCount = 0; totalWarnCount = 0; unreadErrCount = 0; unreadWarnCount = 0;
+      addLog('SYS', 'Diagnostic log cleared.'); renderLogList();
+    });
+    $('btn-log-stop').addEventListener('click', () => {
+      if (isBuilding) {
+        abortBuild();
+        addLog('WARN', 'Build paused manually from Log screen — tap Resume anytime.');
+        setStatus('Paused', 'warn');
+      }
+    });
+    $('btn-log-resume').addEventListener('click', () => { minimizeLogOverlay(); resumeIncompleteBuild(); });
+
+    function buildDiagnosticReportText() {
+      const conn = navigator.connection ? `${navigator.connection.effectiveType || '?'} / rtt=${navigator.connection.rtt ?? '?'}ms / dl=${navigator.connection.downlink ?? '?'}Mbps` : 'n/a';
+      const header = [
+        '=== FORGE 3D DIAGNOSTIC REPORT ===',
+        `Time: ${new Date().toISOString()}`,
+        `Origin: ${location.href}`,
+        `Online: ${navigator.onLine} | Connection: ${conn}`,
+        `UA: ${navigator.userAgent}`,
+        `Viewport: ${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio}x`,
+        `Primary Model: ${getActiveModelId()} | Fallback: ${settings.fallbackModel}`,
+        `Thinking Level: ${settings.thinkingLevel} | Max Output Tokens: ${getEffectiveMaxOutputTokens()}`,
+        `Keys configured: ${settings.keys.length} | Active idx: #${settings.activeKeyIndex + 1} | Mode: ${settings.rotationMode}`,
+        `Telemetry: phase=${telemetry.phase}, pass=P${telemetry.passNum}, http=${telemetry.httpStatus}, ttfb=${telemetry.ttfbMs}ms, tx=${telemetry.txBytes}B, rx=${telemetry.rxBytes}B, chunks=${telemetry.chunks}, thought=${telemetry.thoughtChars}ch`,
+        '==================================',
+        ''
+      ].join('\n');
+      const lines = diagLogs.map((e) => {
+        let out = `[${e.ts}] [${e.cat}] ${e.msg}`;
+        if (e.hint) out += `\n  HINT: ${e.hint}`;
+        if (e.detail) out += `\n  DETAIL: ${e.detail.replace(/\n/g, '\n    ')}`;
+        return out;
+      });
+      return header + lines.join('\n');
+    }
+
+    $('btn-log-copy').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(buildDiagnosticReportText()); toast('Full diagnostic log copied!', 'ok', 2000); }
+      catch { toast('Clipboard copy blocked — use Save .txt.', 'warn'); }
+    });
+    $('btn-log-download').addEventListener('click', () => {
+      const blob = new Blob([buildDiagnosticReportText()], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `forge3d-diagnostic-${Date.now()}.txt`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+      toast('Diagnostic log saved as .txt', 'ok', 2000);
+    });
+
+    window.addEventListener('error', (e) => addLog('ERR', `Uncaught Error: ${e.message}`, `${e.filename}:${e.lineno}:${e.colno}\n${e.error?.stack || ''}`));
+    window.addEventListener('unhandledrejection', (e) => addLog('ERR', `Unhandled Promise Rejection: ${e.reason?.message || e.reason}`, e.reason?.stack || String(e.reason)));
+    window.addEventListener('online', () => addLog('NET', 'Device network came ONLINE.'));
+    window.addEventListener('offline', () => addLog('ERR', 'Device network went OFFLINE.', null, 'Check Wi-Fi / mobile data.'));
+
+    const origConsoleError = console.error.bind(console);
+    const origConsoleWarn = console.warn.bind(console);
+    console.error = (...args) => { origConsoleError(...args); addLog('ERR', `console.error: ${args.map((a) => (a instanceof Error ? a.message : String(a))).join(' ')}`); };
+    console.warn = (...args) => { origConsoleWarn(...args); addLog('WARN', `console.warn: ${args.map((a) => String(a)).join(' ')}`); };
+
+    function diagnoseHttpError(status, message, modelId = '') {
+      if (status === 0 || /failed to fetch|networkerror|load failed/i.test(message)) return 'Could not reach generativelanguage.googleapis.com. Check internet, VPN, DNS, or ad-blocker.';
+      if (status === 400 && /api[\s_-]?key/i.test(message)) return 'API key looks invalid. Re-paste your Google AI Studio key in Settings.';
+      if (status === 400 && /thinking/i.test(message)) return 'Thinking level not supported on this model — engine will auto-step down or omit thinkingConfig.';
+      if (status === 400 && /maxoutputtokens|max_output_tokens|output.*token|exceeds/i.test(message)) return 'Output length exceeded model limit — engine will auto-downgrade maxOutputTokens and retry.';
+      if (status === 400 && /temperature/i.test(message)) return 'Model ignores/rejects temperature — engine will omit temperature and retry.';
+      if (status === 400) return 'Payload rejected by model (check image/systemInstruction/model compatibility).';
+      if (status === 401 || status === 403) return 'API key rejected or restricted (wrong permissions/referrer or revoked key).';
+      if (status === 404) return `Model "${modelId || getActiveModelId()}" not found for this key — will switch to Backup Fallback Model.`;
+      if (status === 429) return 'Rate limit / quota hit — rotating to next API key + backoff retry.';
+      if (status === 500 || status === 502 || status === 503) return 'Google server temporary overload — key is STILL HEALTHY! Engine will retry across keys & try fallback model.';
+      return '';
+    }
+
+    async function runApiHealthPing() {
+      const conn = navigator.connection ? `${navigator.connection.effectiveType || '?'} / rtt=${navigator.connection.rtt ?? '?'}ms` : 'unknown';
+      addLog('NET', `Running API Health Ping… (online=${navigator.onLine}, net=${conn})`);
+      if (!navigator.onLine) { addLog('ERR', 'Browser reports OFFLINE.', null, 'Reconnect Wi-Fi or mobile data.'); return; }
+      if (settings.keys.length === 0) { addLog('WARN', 'No API keys configured yet.', null, 'Add at least one key in Settings.'); return; }
+      normalizeKeyIndex();
+      const idx = settings.activeKeyIndex;
+      const keyObj = settings.keys[idx];
+      const modelId = getActiveModelId();
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}?key=${encodeURIComponent(keyObj.key)}`;
+      addLog('NET', `GET model check → ${url.replace(/key=[^&]+/, `key=${maskKey(keyObj.key)}`)}`);
+      const t0 = performance.now();
+      const ac = new AbortController();
+      const tm = setTimeout(() => ac.abort('timeout'), 15000);
+      try {
+        const res = await fetch(url, { signal: ac.signal });
+        clearTimeout(tm);
+        const ms = Math.round(performance.now() - t0);
+        const parsed = await res.json().catch(() => null);
+        if (!res.ok) {
+          const msg = parsed?.error?.message || `HTTP ${res.status} ${res.statusText}`;
+          addLog('ERR', `Ping FAILED: HTTP ${res.status} (${ms}ms) — ${msg}`, parsed, diagnoseHttpError(res.status, msg, modelId));
+          toast(`Ping failed: HTTP ${res.status}`, 'err');
+        } else {
+          addLog('NET', `Ping OK! HTTP 200 in ${ms}ms · "${parsed?.displayName || modelId}" · outputTokenLimit=${parsed?.outputTokenLimit || '?'}`, parsed);
+          toast(`API Ping OK (${ms}ms)`, 'ok');
+        }
+      } catch (err) {
+        clearTimeout(tm);
+        const ms = Math.round(performance.now() - t0);
+        addLog('ERR', ac.signal.aborted ? `Ping TIMED OUT after ${ms}ms` : `Ping Network Error (${ms}ms): ${err.message}`, err, diagnoseHttpError(0, err.message));
+        toast(ac.signal.aborted ? 'Ping timed out (15s)' : `Ping error: ${err.message}`, 'err');
+      }
+    }
+    $('btn-log-ping').addEventListener('click', runApiHealthPing);
+
+    // ---------------------------------------------------------
+    // DOM Refs & Runtime Build Session
+    // ---------------------------------------------------------
+    const viewportEl = $('viewport');
+    const statusPill = $('status-pill');
+    const statusText = $('status-text');
+    const emptyHint = $('empty-hint');
+    const emptyKeyCta = $('empty-key-cta');
+    const emptyChips = $('empty-chips');
+    const hudBar = $('hud-bar');
+    const hudStepTitle = $('hud-step-title');
+    const hudMeta = $('hud-meta');
+    const hudResumeBtn = $('btn-hud-resume');
+    const miniStream = $('mini-stream');
+    const promptInput = $('prompt-input');
+    const fileInput = $('file-input');
+    const imgPreviewChip = $('img-preview-chip');
+    const imgPreviewEl = $('img-preview-el');
+    const imgPreviewMeta = $('img-preview-meta');
+    const btnSend = $('btn-send');
+    const sendIcon = $('send-icon');
+    const stopIcon = $('stop-icon');
+    const badgeCode = $('badge-code');
+    const badgeSettings = $('badge-settings');
+    const stepListEl = $('step-list');
+    const codeEditorEl = $('code-editor');
+    const btnAutofix = $('btn-autofix');
+    const btnResumeCode = $('btn-resume-code');
+
+    let refImage = null;
+    let buildMode = 'new';
+    let isBuilding = false;
+    let isReplaying = false;
+    let abortCtrl = null;
+    let lastUserPrompt = '';
+    let executedSteps = [];
+    let rawStreamText = '';
+    let procState = {};
+    let userMovedCamera = false;
+    let lastFailedStep = null;
+    let wireframeEnabled = false;
+    let gridVisible = true;
+    let activeAnimations = [];
+    let streamUiRaf = 0;
+    let buildSession = null;
+
+    function canResumeBuild() {
+      return !!(buildSession && !buildSession.finished && (executedSteps.length > 0 || buildSession.originalPrompt));
+    }
+
+    function updateResumeButtons() {
+      const show = !isBuilding && canResumeBuild();
+      hudResumeBtn.classList.toggle('show', show);
+      btnResumeCode.style.display = show ? 'inline-flex' : 'none';
+      $('btn-log-resume').style.display = show ? 'inline-flex' : 'none';
+    }
+
+    // ---------------------------------------------------------
+    // Toast & Status Helpers
+    // ---------------------------------------------------------
+    function toast(msg, type = 'info', duration = 3000) {
+      const wrap = $('toast-wrap');
+      const el = document.createElement('div');
+      el.className = `toast ${type}`;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      setTimeout(() => {
+        el.style.transition = 'opacity 0.25s, transform 0.25s';
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-6px)';
+        setTimeout(() => el.remove(), 260);
+      }, duration);
+    }
+
+    function setStatus(text, kind = 'ok') {
+      statusText.textContent = text;
+      statusPill.className = `status-pill ${kind === 'ok' ? '' : kind}`;
+    }
+
+    // ---------------------------------------------------------
+    // Three.js Studio Viewer Setup
+    // ---------------------------------------------------------
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth < 768;
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: false
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    viewportEl.appendChild(renderer.domElement);
+
+    try {
+      const gl = renderer.getContext();
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+      addLog('SYS', 'FORGE 3D booted · WebGL ready', {
+        gpu,
+        pixelRatio: renderer.getPixelRatio(),
+        mobile: isMobile,
+        origin: location.origin,
+        online: navigator.onLine
+      });
+    } catch {}
+
+    renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      addLog('ERR', 'WebGL context lost!', null, 'Close heavy background tabs or reload.');
+      toast('WebGL context lost — reload if screen stays blank.', 'err', 5000);
+    });
+    renderer.domElement.addEventListener('webglcontextrestored', () => {
+      addLog('SYS', 'WebGL context restored.');
+    });
+
+    const scene = new THREE.Scene();
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envRT.texture;
+    pmrem.dispose();
+
+    const camera = new THREE.PerspectiveCamera(44, 1, 0.05, 500);
+    camera.position.set(6, 4.5, 7.5);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxDistance = 120;
+    controls.minDistance = 0.4;
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.target.set(0, 1.2, 0);
+    controls.update();
+
+    controls.addEventListener('start', () => {
+      userMovedCamera = true;
+      camLerpGoal = null;
+    });
+
+    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.9);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    keyLight.position.set(8, 14, 9);
+    keyLight.castShadow = true;
+    const shadowRes = isMobile ? 1024 : 2048;
+    keyLight.shadow.mapSize.set(shadowRes, shadowRes);
+    keyLight.shadow.camera.near = 0.5;
+    keyLight.shadow.camera.far = 60;
+    const d = 14;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d;
+    keyLight.shadow.camera.bottom = -d;
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.normalBias = 0.025;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.9);
+    rimLight.position.set(-9, 7, -8);
+    scene.add(rimLight);
+
+    const floorMat = new THREE.ShadowMaterial({ opacity: 0.34 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    let gridHelper = new THREE.GridHelper(32, 32, 0x38bdf8, 0x1e293b);
+    gridHelper.material.transparent = true;
+    gridHelper.material.opacity = 0.35;
+    scene.add(gridHelper);
+
+    const buildRoot = new THREE.Group();
+    buildRoot.name = 'Forge3D_GeneratedModel';
+    scene.add(buildRoot);
+
+    function applyEnvironmentPreset(preset) {
+      scene.remove(gridHelper);
+      gridHelper.geometry.dispose();
+      gridHelper.material.dispose();
+
+      if (preset === 'daylight') {
+        scene.background = new THREE.Color(0xdde6f0);
+        scene.fog = new THREE.Fog(0xdde6f0, 28, 95);
+        hemiLight.color.setHex(0xffffff); hemiLight.groundColor.setHex(0x8899aa); hemiLight.intensity = 1.1;
+        keyLight.color.setHex(0xfffbeb); keyLight.intensity = 2.4;
+        rimLight.color.setHex(0x93c5fd); rimLight.intensity = 0.6;
+        floorMat.opacity = 0.22;
+        gridHelper = new THREE.GridHelper(32, 32, 0x64748b, 0x94a3b8); gridHelper.material.opacity = 0.32;
+      } else if (preset === 'sunset') {
+        scene.background = new THREE.Color(0x1f1726);
+        scene.fog = new THREE.Fog(0x1f1726, 24, 90);
+        hemiLight.color.setHex(0xfed7aa); hemiLight.groundColor.setHex(0x3b1d36); hemiLight.intensity = 0.95;
+        keyLight.color.setHex(0xfdba74); keyLight.intensity = 2.7;
+        rimLight.color.setHex(0x818cf8); rimLight.intensity = 1.1;
+        floorMat.opacity = 0.38;
+        gridHelper = new THREE.GridHelper(32, 32, 0xfb923c, 0x3b2a4a); gridHelper.material.opacity = 0.34;
+      } else if (preset === 'blueprint') {
+        scene.background = new THREE.Color(0x0b2545);
+        scene.fog = new THREE.Fog(0x0b2545, 28, 100);
+        hemiLight.color.setHex(0xe0f2fe); hemiLight.groundColor.setHex(0x0a1c36); hemiLight.intensity = 1.0;
+        keyLight.color.setHex(0xf8fafc); keyLight.intensity = 2.0;
+        rimLight.color.setHex(0x38bdf8); rimLight.intensity = 1.25;
+        floorMat.opacity = 0.26;
+        gridHelper = new THREE.GridHelper(32, 32, 0x7dd3fc, 0x1d4e89); gridHelper.material.opacity = 0.45;
+      } else {
+        scene.background = new THREE.Color(0x0a0e16);
+        scene.fog = new THREE.Fog(0x0a0e16, 26, 95);
+        hemiLight.color.setHex(0xdbeafe); hemiLight.groundColor.setHex(0x1e293b); hemiLight.intensity = 0.9;
+        keyLight.color.setHex(0xffffff); keyLight.intensity = 2.25;
+        rimLight.color.setHex(0x7dd3fc); rimLight.intensity = 0.9;
+        floorMat.opacity = 0.36;
+        gridHelper = new THREE.GridHelper(32, 32, 0x38bdf8, 0x1e293b); gridHelper.material.opacity = 0.32;
+      }
+
+      gridHelper.material.transparent = true;
+      gridHelper.visible = gridVisible;
+      scene.add(gridHelper);
+    }
+
+    applyEnvironmentPreset(settings.envPreset);
+
+    let camLerpGoal = null;
+    function frameObject(obj, immediate = false) {
+      const box = new THREE.Box3().setFromObject(obj);
+      if (box.isEmpty()) {
+        if (immediate) {
+          camera.position.set(6, 4.5, 7.5);
+          controls.target.set(0, 1.2, 0);
+          controls.update();
+        }
+        return;
+      }
+      const size = new THREE.Vector3(), center = new THREE.Vector3();
+      box.getSize(size); box.getCenter(center);
+      if (!isFinite(size.x) || !isFinite(center.y)) return;
+      const maxDim = Math.max(size.x, size.y, size.z, 1.2);
+      const dist = (maxDim / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))) * 1.55;
+      const dir = camera.position.clone().sub(controls.target);
+      if (dir.lengthSq() < 0.001) dir.set(0.7, 0.5, 0.85);
+      dir.normalize();
+      const nextPos = center.clone().addScaledVector(dir, THREE.MathUtils.clamp(dist, 2.2, 85));
+      nextPos.y = Math.max(nextPos.y, center.y + maxDim * 0.16, 0.8);
+      if (immediate) {
+        camera.position.copy(nextPos);
+        controls.target.copy(center);
+        controls.update();
+        camLerpGoal = null;
+      } else {
+        camLerpGoal = { pos: nextPos, target: center };
+      }
+    }
+
+    function easeOutBack(t) { const c1 = 1.45, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
+    function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+
+    function snapAllAnimations() {
+      for (const a of activeAnimations) {
+        a.obj.scale.copy(a.targetScale);
+        a.obj.position.copy(a.targetPos);
+        a.obj.visible = true;
+      }
+      activeAnimations.length = 0;
+    }
+
+    function scheduleSpawnAnimations(newLeafObjects, stepDurationMs = 380) {
+      const mode = settings.animStyle;
+      if (mode === 'none' || newLeafObjects.length === 0) return;
+      const now = performance.now(), count = newLeafObjects.length;
+      const stagger = count > 1 ? Math.min(Math.max(stepDurationMs * 0.85, 120), 650) / count : 0;
+      for (let i = 0; i < count; i++) {
+        const obj = newLeafObjects[i];
+        if (!obj.userData._forgeBaseScale) {
+          obj.userData._forgeBaseScale = obj.scale.clone();
+          obj.userData._forgeBasePos = obj.position.clone();
+        }
+        const targetScale = obj.userData._forgeBaseScale.clone();
+        const targetPos = obj.userData._forgeBasePos.clone();
+        if (mode === 'drop') {
+          obj.position.set(targetPos.x, targetPos.y + 1.8, targetPos.z);
+          obj.scale.set(targetScale.x * 0.85, targetScale.y * 0.85, targetScale.z * 0.85);
+        } else if (mode === 'rise') {
+          obj.position.set(targetPos.x, targetPos.y - 0.8, targetPos.z);
+          obj.scale.setScalar(0.001);
+        } else {
+          obj.scale.set(targetScale.x * 0.001, targetScale.y * 0.001, targetScale.z * 0.001);
+        }
+        obj.visible = false;
+        activeAnimations.push({ obj, mode, targetScale, targetPos, startTime: now + i * stagger, duration: 360 });
+      }
+    }
+
+    function resizeRenderer() {
+      const w = viewportEl.clientWidth, h = viewportEl.clientHeight;
+      if (w <= 0 || h <= 0) return;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+    }
+    new ResizeObserver(resizeRenderer).observe(viewportEl);
+    window.addEventListener('resize', resizeRenderer);
+    resizeRenderer();
+
+    let lastFrameTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastFrameTime) / 1000, 0.05);
+      lastFrameTime = now;
+      if (activeAnimations.length > 0) {
+        const remaining = [];
+        for (const a of activeAnimations) {
+          if (now < a.startTime) { remaining.push(a); continue; }
+          a.obj.visible = true;
+          const t = Math.min((now - a.startTime) / a.duration, 1);
+          if (a.mode === 'drop') {
+            const e = easeOutCubic(t);
+            a.obj.position.y = THREE.MathUtils.lerp(a.targetPos.y + 1.8, a.targetPos.y, e);
+            const s = THREE.MathUtils.lerp(0.85, 1, e);
+            a.obj.scale.set(a.targetScale.x * s, a.targetScale.y * s, a.targetScale.z * s);
+          } else if (a.mode === 'rise') {
+            const e = easeOutCubic(t);
+            a.obj.position.y = THREE.MathUtils.lerp(a.targetPos.y - 0.8, a.targetPos.y, e);
+            const s = Math.max(0.001, e);
+            a.obj.scale.set(a.targetScale.x * s, a.targetScale.y * s, a.targetScale.z * s);
+          } else {
+            const e = Math.max(0.001, easeOutBack(t));
+            a.obj.scale.set(a.targetScale.x * e, a.targetScale.y * e, a.targetScale.z * e);
+          }
+          if (t < 1) remaining.push(a);
+          else { a.obj.scale.copy(a.targetScale); a.obj.position.copy(a.targetPos); }
+        }
+        activeAnimations = remaining;
+      }
+      if (camLerpGoal && !userMovedCamera) {
+        const k = 1 - Math.exp(-3.8 * dt);
+        camera.position.lerp(camLerpGoal.pos, k);
+        controls.target.lerp(camLerpGoal.target, k);
+        if (camera.position.distanceTo(camLerpGoal.pos) < 0.04) camLerpGoal = null;
+      }
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+
+    // ---------------------------------------------------------
+    // Scene Memory Cleanup & State Introspection
+    // ---------------------------------------------------------
+    function disposeObjectTree(group) {
+      const dg = new Set(), dm = new Set(), dt = new Set();
+      group.traverse((obj) => {
+        if (obj.geometry && !dg.has(obj.geometry)) { dg.add(obj.geometry); obj.geometry.dispose(); }
+        if (obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (!m || dm.has(m)) continue;
+            dm.add(m);
+            for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'emissiveMap', 'alphaMap', 'aoMap']) {
+              if (m[key] && !dt.has(m[key])) { dt.add(m[key]); m[key].dispose?.(); }
+            }
+            m.dispose?.();
+          }
+        }
+      });
+      while (group.children.length > 0) group.remove(group.children[0]);
+    }
+
+    function clearSceneRoot() {
+      activeAnimations.length = 0;
+      disposeObjectTree(buildRoot);
+      procState = {};
+      updateSceneMetrics();
+    }
+
+    function clearAllBuild() {
+      abortBuild();
+      clearSceneRoot();
+      executedSteps = [];
+      rawStreamText = '';
+      lastFailedStep = null;
+      buildSession = null;
+      codeEditorEl.value = '';
+      miniStream.textContent = '';
+      hudBar.classList.remove('show', 'streaming', 'err', 'warn');
+      miniStream.classList.remove('show');
+      btnAutofix.style.display = 'none';
+      badgeCode.className = 'nav-badge';
+      renderStepList();
+      updateSceneMetrics();
+      updateEmptyState();
+      updateResumeButtons();
+      setStatus('Cleared', 'ok');
+      addLog('SYS', 'Scene cleared.');
+    }
+
+    function inspectStateSummary(st) {
+      const lines = [];
+      for (const k of Object.keys(st || {}).slice(0, 60)) {
+        const v = st[k];
+        if (v === null) lines.push(`state.${k} = null`);
+        else if (typeof v === 'function') lines.push(`state.${k}: Function`);
+        else if (typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean') lines.push(`state.${k} = ${JSON.stringify(v).slice(0, 60)}`);
+        else if (Array.isArray(v)) lines.push(`state.${k}: Array(${v.length})`);
+        else if (v.isVector3) lines.push(`state.${k}: Vector3(${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)})`);
+        else if (v.isMaterial) lines.push(`state.${k}: ${v.type}`);
+        else if (v.isCurve || v.getPointAt) lines.push(`state.${k}: Curve`);
+        else if (v.isObject3D) lines.push(`state.${k}: ${v.type}("${v.name || ''}")`);
+        else if (typeof v === 'object') lines.push(`state.${k}: { ${Object.keys(v).slice(0, 20).join(', ')} }`);
+        else lines.push(`state.${k}: ${typeof v}`);
+      }
+      return lines.join('\n') || '(state is empty)';
+    }
+
+    function computeSceneStats() {
+      let meshes = 0, tris = 0;
+      const mats = new Set();
+      buildRoot.traverse((obj) => {
+        if (obj.isMesh || obj.isInstancedMesh) {
+          meshes++;
+          const g = obj.geometry;
+          if (g) {
+            const count = obj.isInstancedMesh ? obj.count : 1;
+            const single = g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0);
+            tris += Math.round(single * count);
+          }
+          if (obj.material) (Array.isArray(obj.material) ? obj.material : [obj.material]).forEach((m) => m && mats.add(m));
+        }
+      });
+      return { meshes, tris, mats: mats.size };
+    }
+
+    function getSceneBoxSummary() {
+      const box = computeBaseBoundingBox();
+      if (box.isEmpty()) return 'empty (no meshes yet)';
+      const sz = new THREE.Vector3(), mn = box.min, mx = box.max;
+      box.getSize(sz);
+      return `min=(${mn.x.toFixed(2)}, ${mn.y.toFixed(2)}, ${mn.z.toFixed(2)}), max=(${mx.x.toFixed(2)}, ${mx.y.toFixed(2)}, ${mx.z.toFixed(2)}), size=(${sz.x.toFixed(2)}×${sz.y.toFixed(2)}×${sz.z.toFixed(2)})`;
+    }
+
+    function applyWireframeToScene(enabled) {
+      buildRoot.traverse((obj) => {
+        if (obj.isMesh && obj.material) {
+          (Array.isArray(obj.material) ? obj.material : [obj.material]).forEach((m) => { if ('wireframe' in m) m.wireframe = enabled; });
+        }
+      });
+    }
+
+    function updateSceneMetrics() {
+      const s = computeSceneStats();
+      $('stat-steps').textContent = executedSteps.length;
+      $('stat-meshes').textContent = s.meshes;
+      $('stat-tris').textContent = s.tris >= 1000 ? `${(s.tris / 1000).toFixed(1)}k` : String(s.tris);
+      $('stat-mats').textContent = s.mats;
+      hudMeta.textContent = `${executedSteps.length} steps · ${s.meshes} meshes · ${s.tris >= 1000 ? (s.tris / 1000).toFixed(1) + 'k' : s.tris} tris`;
+
+      const hasModel = s.meshes > 0;
+      $('btn-export-top').disabled = !hasModel;
+      $('btn-export-glb').disabled = !hasModel;
+      $('btn-clear-scene').disabled = !hasModel && executedSteps.length === 0;
+      $('btn-replay-rail').disabled = executedSteps.length === 0 || isBuilding;
+      $('btn-replay-code').disabled = executedSteps.length === 0 || isBuilding;
+      $('btn-copy-code').disabled = !rawStreamText && executedSteps.length === 0;
+      updateResumeButtons();
+    }
+
+    function updateEmptyState() {
+      const hasContent = buildRoot.children.length > 0 || isBuilding;
+      emptyHint.classList.toggle('hidden', hasContent);
+      const hasKeys = settings.keys.length > 0;
+      emptyKeyCta.style.display = hasKeys ? 'none' : 'block';
+      emptyChips.style.display = hasKeys ? 'flex' : 'none';
+      badgeSettings.className = hasKeys ? 'nav-badge' : 'nav-badge show';
+    }
+
+    // ---------------------------------------------------------
+    // GLB Binary Export
+    // ---------------------------------------------------------
+    function exportGLB() {
+      const stats = computeSceneStats();
+      if (stats.meshes === 0) { toast('Nothing built yet to export.', 'warn'); return; }
+      snapAllAnimations();
+      buildRoot.updateMatrixWorld(true);
+      const prevWire = wireframeEnabled;
+      if (prevWire) applyWireframeToScene(false);
+      const t0 = performance.now();
+      setStatus('Exporting GLB…', 'busy');
+      addLog('PROC', `Starting GLB export (${stats.meshes} meshes, ${stats.tris} tris)…`);
+
+      new GLTFExporter().parse(
+        buildRoot,
+        (result) => {
+          if (prevWire) applyWireframeToScene(true);
+          if (!(result instanceof ArrayBuffer)) {
+            addLog('ERR', 'GLTFExporter returned non-binary result.');
+            toast('GLB export returned unexpected format.', 'err');
+            setStatus('Export Failed', 'err');
+            return;
+          }
+          const blob = new Blob([result], { type: 'model/gltf-binary' });
+          const url = URL.createObjectURL(blob);
+          const slug = (lastUserPrompt || 'model').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36) || 'model';
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${slug}-forge3d.glb`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 6000);
+          addLog('PROC', `GLB exported: ${a.download} (${fmtBytes(blob.size)}) in ${Math.round(performance.now() - t0)}ms.`);
+          toast(`Exported ${slug}-forge3d.glb (${fmtBytes(blob.size)})`, 'ok', 3600);
+          setStatus('Ready', 'ok');
+        },
+        (err) => {
+          if (prevWire) applyWireframeToScene(true);
+          addLog('ERR', `GLB export failed: ${err?.message || err}`, err);
+          toast(`GLB export failed: ${err?.message || err}`, 'err', 4000);
+          setStatus('Export Error', 'err');
+        },
+        { binary: true, onlyVisible: true }
+      );
+    }
+
+    // ---------------------------------------------------------
+    // Reference Image Preprocessor
+    // ---------------------------------------------------------
+    async function processReferenceImage(file) {
+      if (!file || !file.type.startsWith('image/')) { toast('Please select a valid image file.', 'warn'); return; }
+      const maxSize = Number(settings.imgMaxSize) || 1024;
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = reject;
+        i.src = dataUrl;
+      });
+      let w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+      const scale = Math.min(1, maxSize / Math.max(w, h));
+      w = Math.max(1, Math.round(w * scale));
+      h = Math.max(1, Math.round(h * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      const mimeType = file.type === 'image/png' && w * h < 450000 ? 'image/png' : 'image/jpeg';
+      const outUrl = canvas.toDataURL(mimeType, 0.86);
+      const base64 = outUrl.split(',')[1];
+      refImage = { mimeType, data: base64, name: file.name || 'reference', width: w, height: h, dataUrl: outUrl };
+      imgPreviewEl.src = outUrl;
+      imgPreviewMeta.textContent = `${w}×${h}px`;
+      imgPreviewChip.classList.add('show');
+      addLog('SYS', `Reference image attached: ${refImage.name} (${w}×${h}px, ${mimeType}, ${fmtBytes(base64.length)} b64)`);
+      toast('Reference image attached', 'ok', 2000);
+    }
+
+    function clearReferenceImage() {
+      refImage = null;
+      fileInput.value = '';
+      imgPreviewChip.classList.remove('show');
+      imgPreviewEl.removeAttribute('src');
+    }
+
+    // ---------------------------------------------------------
+    // Multi-Key Cycling Helpers (Never falsely flags healthy keys on 503!)
+    // ---------------------------------------------------------
+    function normalizeKeyIndex() {
+      if (settings.keys.length === 0) settings.activeKeyIndex = 0;
+      else settings.activeKeyIndex = ((settings.activeKeyIndex % settings.keys.length) + settings.keys.length) % settings.keys.length;
+    }
+
+    function pickKeyCandidateOrder(advanceRing = true) {
+      normalizeKeyIndex();
+      const n = settings.keys.length;
+      if (n === 0) return [];
+      const startIdx = settings.activeKeyIndex;
+      const order = [];
+      if (settings.rotationMode === 'manual') {
+        order.push(startIdx);
+      } else {
+        for (let i = 0; i < n; i++) order.push((startIdx + i) % n);
+        if (advanceRing && settings.rotationMode === 'round-robin' && n > 1) {
+          settings.activeKeyIndex = (startIdx + 1) % n;
+          saveSettings();
+        }
+      }
+      return order;
+    }
+
+    function markKeyResult(idx, status, errMsg = '') {
+      const k = settings.keys[idx];
+      if (!k) return;
+      k.uses = (k.uses || 0) + 1;
+      if (status) k.status = status;
+      k.lastError = errMsg.slice(0, 140);
+      saveSettings();
+      renderKeyList();
+    }
+
+    // ---------------------------------------------------------
+    // Gemini API: Live Model Fetcher
+    // ---------------------------------------------------------
+    async function fetchLiveModels(silent = false) {
+      if (settings.keys.length === 0) { if (!silent) toast('Add at least one Gemini API key first.', 'warn'); return; }
+      const icon = $('fetch-models-icon'), btn = $('btn-fetch-models');
+      icon.classList.add('spin'); btn.disabled = true; setStatus('Fetching models…', 'busy');
+      addLog('NET', 'Fetching live Gemini models from /v1beta/models…');
+      const order = pickKeyCandidateOrder();
+      let lastErr = null;
+      try {
+        for (let attempt = 0; attempt < order.length; attempt++) {
+          const idx = order[attempt], keyObj = settings.keys[idx], t0 = performance.now();
+          try {
+            const collected = [];
+            let pageToken = '';
+            for (let page = 0; page < 8; page++) {
+              const url = `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}&key=${encodeURIComponent(keyObj.key)}`;
+              const res = await fetch(url);
+              if (!res.ok) {
+                const body = await res.json().catch(() => ({}));
+                const err = new Error(body?.error?.message || `HTTP ${res.status}`);
+                err.httpStatus = res.status; err.rawBody = body; throw err;
+              }
+              const data = await res.json();
+              if (Array.isArray(data.models)) {
+                for (const m of data.models) {
+                  if (Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent')) {
+                    const id = String(m.name || '').replace(/^models\//, '');
+                    if (!id) continue;
+                    collected.push({
+                      id,
+                      displayName: m.displayName || id,
+                      description: m.description || '',
+                      outputTokenLimit: m.outputTokenLimit || 0
+                    });
+                  }
+                }
+              }
+              if (data.nextPageToken) pageToken = data.nextPageToken; else break;
+            }
+            markKeyResult(idx, 'ok', '');
+            settings.models = collected;
+            const visible = getFilteredModels();
+            if (visible.length > 0 && !visible.some((m) => m.id === settings.selectedModel)) {
+              settings.selectedModel = visible[0].id;
+            }
+            saveSettings();
+            renderModelSelect();
+            $('models-meta').textContent = `Synced ${collected.length} live models via Key #${idx + 1}.`;
+            addLog('NET', `Synced ${collected.length} live models in ${Math.round(performance.now() - t0)}ms via Key #${idx + 1}.`, collected.slice(0, 15).map((m) => `${m.id} (out=${m.outputTokenLimit})`));
+            toast(`Loaded ${collected.length} live Gemini models`, 'ok');
+            setStatus('Ready', 'ok');
+            return;
+          } catch (err) {
+            lastErr = err;
+            if (err.httpStatus === 401 || err.httpStatus === 403 || (err.httpStatus === 400 && /key/i.test(err.message))) markKeyResult(idx, 'bad', err.message);
+            else if (err.httpStatus === 429) markKeyResult(idx, 'limited', err.message);
+            addLog('ERR', `Model fetch failed on Key #${idx + 1}: ${err.message}`, err.rawBody || err, diagnoseHttpError(err.httpStatus || 0, err.message));
+            if (attempt === order.length - 1) break;
+          }
+        }
+        throw lastErr || new Error('Unable to fetch models');
+      } catch (err) {
+        $('models-meta').textContent = `Sync failed: ${err.message}`;
+        toast(`Model fetch failed: ${err.message}`, 'err', 4200);
+        setStatus('Sync Failed', 'err');
+      } finally {
+        icon.classList.remove('spin'); btn.disabled = false;
+      }
+    }
+
+    function getFilteredModels() {
+      const all = settings.models || [];
+      const excludeRe = /(embedding|imagen|veo|lyria|aqa|tts|audio|live|translate|robotics|bisheng|computer-use|nano-banana|gemma-3n|learnlm)/i;
+      const list = settings.showAllModels ? [...all] : all.filter((m) => !excludeRe.test(m.id));
+      list.sort((a, b) => {
+        const score = (id) => {
+          let s = 0;
+          const ver = id.match(/gemini-(\d+(?:\.\d+)?)/i);
+          if (ver) s += parseFloat(ver[1]) * 100;
+          if (/hydrogen/i.test(id)) s += 28;
+          if (/helium/i.test(id)) s += 24;
+          if (/pro/i.test(id)) s += 20;
+          if (/flash/i.test(id)) s += 16;
+          if (/lite/i.test(id)) s -= 8;
+          if (/exp|001/i.test(id)) s -= 5;
+          return s;
+        };
+        return score(b.id) - score(a.id);
+      });
+      return list;
+    }
+
+    // ---------------------------------------------------------
+    // System Prompt — Pure On-The-Fly Procedural Three.js Contract
+    // ---------------------------------------------------------
+    const SYSTEM_INSTRUCTION = `You are FORGE 3D, a procedural 3D engineer writing concise, high-craft Three.js (r170) code.
+
+STRICT OUTPUT PROTOCOL:
+Emit ONLY sequential executable JavaScript step blocks — NO prose outside blocks:
+// @step: Short Part Name
+...valid async JavaScript code...
+// @end
+After your VERY LAST step closes with // @end, output a single final line:
+// @complete
+
+CRITICAL SCOPE RULE:
+Every step runs in its OWN isolated AsyncFunction scope!
+- Globals provided: THREE, root (THREE.Group), state (shared persistent object), helpers.
+- ALWAYS store EVERY shared variable, curve, helper function, dimension, and material on state (e.g. state.trunkCurve = ..., state.mats.bark = ..., state.addBranch = (...) => ...).
+- NEVER reference bare const/let variables declared in an earlier step!
+
+COMPACTNESS & CRAFTSMANSHIP:
+- Keep code clean, modular, and concise (~1-5KB per step, 5-10 logical steps total; avoid bloated huge comments or repetitive hardcoded dumps).
+- helpers.add(obj, parent = root) adds obj to parent and returns obj (root.add(obj) also works automatically).
+- helpers.RoundedBoxGeometry is available for beveled boxes.
+- helpers.makeTexture(w, h, drawFn, { repeat:[1,1], isColor:true }) creates a configured CanvasTexture (use 128-256px textures for crisp mobile performance).
+- Ground model cleanly at y = 0, front facing +Z, hero size ~2 to 7 units.
+- Use rich geometry beyond boxes: LatheGeometry (x >= 0), TubeGeometry + CatmullRomCurve3, ExtrudeGeometry + Shape, RoundedBoxGeometry, InstancedMesh (for repeated foliage/bolts/slats), custom curved BufferGeometry.
+- Use PBR materials: MeshStandardMaterial / MeshPhysicalMaterial with procedural albedo, bump, and roughness CanvasTextures.
+- FORBIDDEN: NO import/export, NO ShaderMaterial, NO external URLs/TextureLoader, NO TextGeometry, NO camera/lights/scene/renderer/requestAnimationFrame.
+- Keep mobile WebGL smooth (radialSegments 12-28, total tris ~2k-70k).
+- When a reference image is provided, study its silhouette, proportions, colors, materials, symmetry, and fine details carefully and reconstruct faithfully in 3D.
+- On CONTINUATION or AUTO-FIX turns: DO NOT repeat already-executed steps and DO NOT emit // @clear unless explicitly told. Start immediately from the next missing/broken step reusing existing state.* properties, and finish with // @complete.`;
+
+    // ---------------------------------------------------------
+    // Procedural Step Parser & Execution Sandbox
+    // ---------------------------------------------------------
+    function sanitizeStepCode(code) {
+      return code
+        .replace(/^\s*```[a-zA-Z0-9]*\s*$/gm, '')
+        .replace(/^\s*\/\/\s*@complete\s*$/gm, '')
+        .replace(/^\s*import\s+.*?;?\s*$/gm, '// [import stripped]')
+        .replace(/^\s*export\s+(default\s+)?/gm, '')
+        .trim();
+    }
+
+    function parseCompleteStepsFromBuffer(text, startCursor = 0) {
+      const normalized = text.replace(/\r\n/g, '\n');
+      const slice = normalized.slice(startCursor);
+      const stepRe = /\/\/\s*@step:\s*([^\n]+)\n([\s\S]*?)^\s*\/\/\s*@end\s*$/gm;
+      const found = [];
+      let lastIndex = 0;
+      let match;
+      while ((match = stepRe.exec(slice)) !== null) {
+        found.push({ title: match[1].trim() || `Step ${found.length + 1}`, code: sanitizeStepCode(match[2]) });
+        lastIndex = match.index + match[0].length;
+      }
+      return { steps: found, newCursor: startCursor + lastIndex, normalized };
+    }
+
+    function peekIncompleteStepTitle(normalized, cursor) {
+      const m = normalized.slice(cursor).match(/\/\/\s*@step:\s*([^\n]+)/);
+      return m ? m[1].trim() : '';
+    }
+
+    function parseTrailingFallbackStep(normalized, cursor) {
+      const rem = normalized.slice(cursor).replace(/^\s*```[a-zA-Z0-9]*\s*$/gm, '').replace(/^\s*\/\/\s*@complete\s*$/gm, '').trim();
+      if (!rem) return null;
+      const headerMatch = rem.match(/\/\/\s*@step:\s*([^\n]+)\n([\s\S]*)$/);
+      if (headerMatch) {
+        const cleaned = sanitizeStepCode(headerMatch[2].replace(/^\s*\/\/\s*@end\s*$/gm, ''));
+        if (cleaned.length > 10) return { title: headerMatch[1].trim(), code: cleaned };
+      } else if (/(THREE\.|root\.add|helpers\.add|state\.)/.test(rem)) {
+        return { title: 'Final Procedural Assembly', code: sanitizeStepCode(rem) };
+      }
+      return null;
+    }
+
+    function makeRuntimeHelpers() {
+      return {
+        RoundedBoxGeometry,
+        add(obj, parent = buildRoot) { if (obj && obj.isObject3D && parent && typeof parent.add === 'function') parent.add(obj); return obj; },
+        place(obj, parent = buildRoot) { return this.add(obj, parent); },
+        makeTexture(w, h, drawFn, opts = {}) {
+          const width = Math.min(Math.max(16, Math.round(w || 256)), 1024);
+          const height = Math.min(Math.max(16, Math.round(h || 256)), 1024);
+          const canvas = document.createElement('canvas');
+          canvas.width = width; canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (typeof drawFn === 'function') drawFn(ctx, width, height);
+          const tex = new THREE.CanvasTexture(canvas);
+          tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+          const rep = opts.repeat || [1, 1];
+          tex.repeat.set(rep[0], rep[1]);
+          tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+          if (opts.isColor !== false) tex.colorSpace = THREE.SRGBColorSpace;
+          tex.needsUpdate = true;
+          return tex;
+        },
+        wait(ms) { return new Promise((r) => setTimeout(r, Math.min(ms, 2000))); }
+      };
+    }
+
+    function sanitizeObjectTransforms(obj) {
+      let fixed = false;
+      if (!isFinite(obj.position.x) || !isFinite(obj.position.y) || !isFinite(obj.position.z)) { obj.position.set(0, 0, 0); fixed = true; }
+      if (!isFinite(obj.scale.x) || !isFinite(obj.scale.y) || !isFinite(obj.scale.z)) { obj.scale.set(1, 1, 1); fixed = true; }
+      if (!isFinite(obj.rotation.x) || !isFinite(obj.rotation.y) || !isFinite(obj.rotation.z)) { obj.rotation.set(0, 0, 0); fixed = true; }
+      if (fixed) addLog('WARN', `Sanitized NaN/Infinity transform on "${obj.name || obj.type}"`);
+    }
+
+    async function executeProceduralStep(stepObj, paceMs = 0, allowAutoFrame = true) {
+      if (stepObj.code.includes('// @clear')) {
+        clearSceneRoot();
+        stepObj.code = stepObj.code.replace(/\/\/\s*@clear/g, '').trim();
+        addLog('PROC', `Step "${stepObj.title}" triggered // @clear (scene reset).`);
+      }
+
+      const prevUuids = new Set();
+      buildRoot.traverse((o) => prevUuids.add(o.uuid));
+      stepObj.status = 'running';
+      hudBar.classList.add('show');
+      hudBar.classList.remove('err', 'warn');
+      hudStepTitle.textContent = `Step ${executedSteps.length}: ${stepObj.title}`;
+      telemetry.phase = 'EXECUTING'; telemetry.phaseKind = 'accent';
+      updateTelemetryUI(); renderStepList();
+
+      const t0 = performance.now();
+      const helpers = makeRuntimeHelpers();
+      try {
+        const fn = new AsyncFunction('THREE', 'root', 'state', 'helpers', stepObj.code);
+        await fn(THREE, buildRoot, procState, helpers);
+
+        const newLeafs = [];
+        buildRoot.traverse((obj) => {
+          if (prevUuids.has(obj.uuid)) return;
+          sanitizeObjectTransforms(obj);
+          obj.userData._forgeStep = stepObj.title;
+          if (obj.isMesh || obj.isInstancedMesh) {
+            obj.castShadow = true; obj.receiveShadow = true;
+            if (wireframeEnabled && obj.material) {
+              (Array.isArray(obj.material) ? obj.material : [obj.material]).forEach((m) => { if ('wireframe' in m) m.wireframe = true; });
+            }
+            newLeafs.push(obj);
+          } else if (obj.isLine || obj.isPoints) {
+            newLeafs.push(obj);
+          }
+        });
+
+        stepObj.meshesAdded = newLeafs.length;
+        stepObj.ms = Math.round(performance.now() - t0);
+        stepObj.status = 'done';
+        addLog('PROC', `Step #${executedSteps.length} OK: "${stepObj.title}" (+${newLeafs.length} meshes, ${stepObj.ms}ms)`);
+
+        if (newLeafs.length > 0) {
+          scheduleSpawnAnimations(newLeafs, Math.max(paceMs, 260));
+          if (allowAutoFrame && !userMovedCamera) {
+            const box = computeBaseBoundingBox();
+            if (!box.isEmpty()) frameBoxGoal(box);
+          }
+        }
+      } catch (err) {
+        stepObj.ms = Math.round(performance.now() - t0);
+        stepObj.status = 'err';
+        stepObj.error = `${err.name}: ${err.message}`;
+        lastFailedStep = stepObj;
+        btnAutofix.style.display = 'inline-flex';
+        badgeCode.className = 'nav-badge show err';
+        addLog('ERR', `Step #${executedSteps.length} FAILED: "${stepObj.title}" — ${err.name}: ${err.message}`, `${err.stack || ''}\n\n--- STEP CODE ---\n${stepObj.code.slice(0, 1500)}`, 'Engine will rotate to next API key with all existing 3D steps to repair & finish.');
+      }
+
+      updateSceneMetrics(); renderStepList(); updateEmptyState();
+      if (paceMs > 0) await new Promise((r) => setTimeout(r, paceMs));
+      return stepObj.status === 'done';
+    }
+
+    function computeBaseBoundingBox() {
+      const saved = activeAnimations.map((a) => ({ obj: a.obj, s: a.obj.scale.clone(), p: a.obj.position.clone(), v: a.obj.visible }));
+      for (const a of activeAnimations) { a.obj.scale.copy(a.targetScale); a.obj.position.copy(a.targetPos); a.obj.visible = true; }
+      buildRoot.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(buildRoot);
+      for (const sv of saved) { sv.obj.scale.copy(sv.s); sv.obj.position.copy(sv.p); sv.obj.visible = sv.v; }
+      return box;
+    }
+
+    function frameBoxGoal(box) {
+      const size = new THREE.Vector3(), center = new THREE.Vector3();
+      box.getSize(size); box.getCenter(center);
+      if (!isFinite(size.x) || !isFinite(center.y)) return;
+      const maxDim = Math.max(size.x, size.y, size.z, 1.5);
+      const dist = (maxDim / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))) * 1.58;
+      const dir = camera.position.clone().sub(controls.target);
+      if (dir.lengthSq() < 0.001) dir.set(0.7, 0.5, 0.85);
+      dir.normalize();
+      const nextPos = center.clone().addScaledVector(dir, THREE.MathUtils.clamp(dist, 2.5, 85));
+      nextPos.y = Math.max(nextPos.y, center.y + maxDim * 0.2, 1.0);
+      camLerpGoal = { pos: nextPos, target: center };
+    }
+
+    function syncStreamUI() {
+      if (streamUiRaf) return;
+      streamUiRaf = requestAnimationFrame(() => {
+        streamUiRaf = 0;
+        const tail = rawStreamText.length > 2600 ? '…\n' + rawStreamText.slice(-2600) : rawStreamText;
+        miniStream.textContent = tail;
+        miniStream.scrollTop = miniStream.scrollHeight;
+        codeEditorEl.value = executedSteps.map((s) => `// @step: ${s.title}\n${s.code}\n// @end`).join('\n\n') || rawStreamText;
+      });
+    }
+
+    function abortableSleep(ms, signal) {
+      return new Promise((resolve, reject) => {
+        if (signal.aborted) return reject(new DOMException('Aborted', 'AbortError'));
+        const t = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+        const onAbort = () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')); };
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+
+    // ---------------------------------------------------------
+    // Resilient Multi-Key + Thinking + Token Continuation Streamer
+    // ---------------------------------------------------------
+    let liveTickTimer = null;
+    function stopLiveTick() { if (liveTickTimer) { clearInterval(liveTickTimer); liveTickTimer = null; } }
+
+    function setBuildingUI(active) {
+      isBuilding = active;
+      sendIcon.style.display = active ? 'none' : 'block';
+      stopIcon.style.display = active ? 'block' : 'none';
+      btnSend.classList.toggle('stop', active);
+      btnSend.title = active ? 'Pause Build' : 'Build Live';
+      hudBar.classList.toggle('streaming', active);
+      badgeCode.className = active ? 'nav-badge show live' : (lastFailedStep ? 'nav-badge show err' : 'nav-badge');
+      if (!active) stopLiveTick();
+      updateTelemetryUI(); updateSceneMetrics(); updateEmptyState();
+    }
+
+    function abortBuild() {
+      if (abortCtrl) { abortCtrl.abort('user'); abortCtrl = null; }
+      isReplaying = false; stopLiveTick(); setBuildingUI(false);
+    }
+
+    function extractPartsFromCandidatePayload(parsed, stateStats, onTextDelta) {
+      if (parsed?.error) {
+        const msg = parsed.error.message || JSON.stringify(parsed.error);
+        addLog('ERR', `API Error in stream: ${msg}`, parsed.error);
+        throw new Error(msg);
+      }
+      if (parsed?.promptFeedback?.blockReason) {
+        const br = parsed.promptFeedback.blockReason;
+        addLog('ERR', `Prompt blocked by safety: ${br}`, parsed.promptFeedback);
+        const e = new Error(`Prompt blocked (${br})`); e.nonRetryable = true; throw e;
+      }
+      if (parsed?.usageMetadata) stateStats.lastUsage = parsed.usageMetadata;
+      if (parsed?.continuationToken) stateStats.continuationToken = parsed.continuationToken;
+
+      const cand = parsed?.candidates?.[0];
+      if (!cand) return;
+      if (cand.continuationToken) stateStats.continuationToken = cand.continuationToken;
+
+      if (cand.finishReason && cand.finishReason !== 'FINISH_REASON_UNSPECIFIED') {
+        stateStats.finishReason = cand.finishReason;
+        addLog(
+          cand.finishReason === 'STOP' ? 'STREAM' : 'WARN',
+          `Candidate finishReason: ${cand.finishReason}`,
+          stateStats.lastUsage || cand.safetyRatings || null,
+          cand.finishReason === 'MAX_TOKENS'
+            ? 'Hit output token cap — incomplete tail discarded & next API key will seamlessly continue!'
+            : cand.finishReason === 'CONTINUATION'
+              ? 'Server requested automatic continuation hop (long output > 65,536).'
+              : cand.finishReason === 'SAFETY' ? 'Safety filter stopped generation.' : ''
+        );
+      }
+
+      const parts = cand?.content?.parts;
+      if (!Array.isArray(parts)) return;
+      for (const p of parts) {
+        if (p.thought === true) {
+          telemetry.thoughtChars += (typeof p.text === 'string' ? p.text.length : 0);
+          telemetry.phase = 'THINKING'; telemetry.phaseKind = 'accent';
+          if (performance.now() - stateStats.lastThoughtLog > 2500) {
+            stateStats.lastThoughtLog = performance.now();
+            addLog('STREAM', `AI thinking tokens (${telemetry.thoughtChars} chars)…`);
+          }
+          continue;
+        }
+        if (typeof p.text === 'string' && p.text.length > 0) {
+          if (!stateStats.firstCodeLogged) {
+            stateStats.firstCodeLogged = true;
+            addLog('STREAM', `First procedural code token (+${Math.round(performance.now() - telemetry.reqStartMs)}ms)!`);
+          }
+          telemetry.codeChars += p.text.length;
+          telemetry.phase = 'STREAMING'; telemetry.phaseKind = 'accent';
+          onTextDelta(p.text);
+        }
+      }
+    }
+
+    async function readSingleSseResponse(res, stateStats, onTextDelta) {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let lineBuf = '';
+      let rawFallback = '';
+      let sawSse = false;
+      let emitted = false;
+      let lastChunkLog = performance.now();
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        telemetry.chunks++;
+        telemetry.rxBytes += value.byteLength;
+        const decoded = decoder.decode(value, { stream: true });
+        if (telemetry.chunks === 1) addLog('STREAM', `Chunk #1 (${value.byteLength}B, +${Math.round(performance.now() - telemetry.reqStartMs)}ms)`);
+        else if (performance.now() - lastChunkLog > 3500) {
+          lastChunkLog = performance.now();
+          addLog('STREAM', `Alive: ${telemetry.chunks} chunks · RX ${fmtBytes(telemetry.rxBytes)} · code ${fmtBytes(telemetry.codeChars)} · thought ${telemetry.thoughtChars}ch`);
+        }
+        if (!sawSse && rawFallback.length < 250000) rawFallback += decoded;
+        lineBuf += decoded;
+        const lines = lineBuf.split(/\r?\n/);
+        lineBuf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.startsWith('data:')) continue;
+          sawSse = true;
+          const jsonStr = line.slice(5).trim();
+          if (!jsonStr || jsonStr === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(jsonStr);
+            extractPartsFromCandidatePayload(parsed, stateStats, (txt) => { emitted = true; onTextDelta(txt); });
+          } catch (pe) {
+            addLog('WARN', `Malformed SSE JSON ignored: ${pe.message}`, jsonStr.slice(0, 200));
+          }
+        }
+        updateTelemetryUI();
+      }
+
+      if (lineBuf.startsWith('data:')) {
+        sawSse = true;
+        const jsonStr = lineBuf.slice(5).trim();
+        if (jsonStr && jsonStr !== '[DONE]') {
+          try {
+            const parsed = JSON.parse(jsonStr);
+            extractPartsFromCandidatePayload(parsed, stateStats, (txt) => { emitted = true; onTextDelta(txt); });
+          } catch {}
+        }
+      }
+
+      if (!sawSse && rawFallback.trim()) {
+        addLog('WARN', 'Plain JSON fallback parse…');
+        try {
+          const parsed = JSON.parse(rawFallback);
+          for (const item of (Array.isArray(parsed) ? parsed : [parsed])) {
+            extractPartsFromCandidatePayload(item, stateStats, (txt) => { emitted = true; onTextDelta(txt); });
+          }
+        } catch {}
+      }
+      return emitted;
+    }
+
+    async function callGeminiStreamResilient(contents, userSignal, passNum, onTextDelta) {
+      const primaryModel = getActiveModelId();
+      const modelCandidates = getFallbackModelCandidates(primaryModel);
+      const maxRounds = Math.max(1, Number(settings.maxRetryRounds) || 3);
+      const timeoutSec = Math.max(20, Number(settings.reqTimeoutSec) || 90);
+
+      telemetry.passNum = passNum;
+      telemetry.reqStartMs = performance.now();
+      telemetry.ttfbMs = null;
+      telemetry.rxBytes = 0;
+      telemetry.chunks = 0;
+      telemetry.thoughtChars = 0;
+      telemetry.codeChars = 0;
+
+      let lastHeartbeatSec = 0;
+      stopLiveTick();
+      liveTickTimer = setInterval(() => {
+        if (!isBuilding) return;
+        const sec = Math.floor((performance.now() - telemetry.reqStartMs) / 1000);
+        updateTelemetryUI();
+        if (telemetry.ttfbMs === null && telemetry.phase === 'DNS/FETCH') {
+          hudStepTitle.textContent = `P${passNum} · ${telemetry.model} · ${telemetry.keyLabel} (${sec}s)`;
+          if (sec >= 12 && sec - lastHeartbeatSec >= 12) {
+            lastHeartbeatSec = sec;
+            addLog('WARN', `Waiting ${sec}s for HTTP headers from ${telemetry.model} (${telemetry.thinking})…`, null, 'High / Extra High thinking levels often take 20-70s before sending HTTP 200.');
+          }
+        } else if (telemetry.codeChars === 0 && telemetry.thoughtChars > 0) {
+          hudStepTitle.textContent = `P${passNum} · AI thinking… (${sec}s · ${telemetry.thoughtChars}ch)`;
+        }
+      }, 1000);
+
+      let lastErr = null;
+      let tokenOverride = null;
+      let thinkOverride = settings.thinkingLevel || 'default';
+      let omitTemp = false;
+
+      for (let mIdx = 0; mIdx < modelCandidates.length; mIdx++) {
+        const modelId = modelCandidates[mIdx];
+        let maxOut = tokenOverride || getEffectiveMaxOutputTokens();
+        let curThink = thinkOverride;
+        if (mIdx > 0) {
+          addLog('WARN', `Switching to Backup Fallback Model: "${modelId}" (passing all built 3D data)…`);
+          toast(`Switching to backup model: ${modelId}`, 'warn', 2600);
+        }
+
+        let skipToNextModel = false;
+        for (let round = 1; round <= maxRounds && !skipToNextModel; round++) {
+          const order = pickKeyCandidateOrder(true);
+          if (order.length === 0) throw new Error('No API keys configured.');
+
+          if (round > 1) {
+            const delayMs = round === 2 ? 3000 : (round === 3 ? 6000 : 10000);
+            telemetry.phase = `RETRY ${round}/${maxRounds}`;
+            telemetry.phaseKind = 'warn';
+            hudBar.classList.add('warn');
+            hudStepTitle.textContent = `Server busy — retry round ${round}/${maxRounds} in ${delayMs / 1000}s…`;
+            addLog('WARN', `Retrying round ${round}/${maxRounds} on "${modelId}" in ${delayMs / 1000}s…`);
+            updateTelemetryUI();
+            await abortableSleep(delayMs, userSignal);
+            hudBar.classList.remove('warn');
+          }
+
+          for (let attempt = 0; attempt < order.length; attempt++) {
+            const keyIdx = order[attempt];
+            const keyObj = settings.keys[keyIdx];
+            if (userSignal.aborted) throw new DOMException('Aborted', 'AbortError');
+
+            const genCfg = { maxOutputTokens: maxOut };
+            if (!omitTemp) genCfg.temperature = Number(settings.temperature) || 0.45;
+            if (curThink && curThink !== 'default') {
+              genCfg.thinkingConfig = { thinkingLevel: curThink };
+            }
+
+            const payloadObj = {
+              systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+              contents,
+              generationConfig: genCfg
+            };
+            const payloadJson = JSON.stringify(payloadObj);
+
+            telemetry.model = modelId;
+            telemetry.thinking = curThink;
+            telemetry.maxTok = maxOut;
+            telemetry.keyLabel = `Key #${keyIdx + 1}`;
+            telemetry.phase = 'DNS/FETCH';
+            telemetry.phaseKind = 'accent';
+            telemetry.httpStatus = 'WAIT';
+            telemetry.txBytes = payloadJson.length;
+            telemetry.ttfbMs = null;
+            telemetry.reqStartMs = performance.now();
+            lastHeartbeatSec = 0;
+            updateTelemetryUI();
+
+            const rawUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(keyObj.key)}`;
+            addLog('NET', `P${passNum} R${round} Key #${keyIdx + 1}/${settings.keys.length} → "${modelId}" (think=${curThink}, maxOut=${maxOut}, TX=${fmtBytes(payloadJson.length)})`);
+            setStatus(`P${passNum} · Key #${keyIdx + 1} · ${modelId.replace(/^gemini-/, 'g')}`, 'busy');
+
+            const reqAc = new AbortController();
+            const onUserAbort = () => reqAc.abort('user');
+            userSignal.addEventListener('abort', onUserAbort, { once: true });
+            let timedOut = false;
+            const headersTimeout = setTimeout(() => {
+              timedOut = true;
+              addLog('ERR', `Headers timeout (${timeoutSec}s) on Key #${keyIdx + 1} / ${modelId}`);
+              reqAc.abort('timeout');
+            }, timeoutSec * 1000);
+
+            try {
+              const tFetch = performance.now();
+              const res = await fetch(rawUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payloadJson, signal: reqAc.signal });
+              clearTimeout(headersTimeout);
+
+              const ttfb = Math.round(performance.now() - tFetch);
+              telemetry.ttfbMs = ttfb;
+              telemetry.httpStatus = String(res.status);
+
+              if (!res.ok) {
+                const errText = await res.text().catch(() => '');
+                let errJson = null; try { errJson = JSON.parse(errText); } catch {}
+                const msg = errJson?.error?.message || errText.slice(0, 240) || `HTTP ${res.status}`;
+                addLog('ERR', `HTTP ${res.status} (${ttfb}ms) [${modelId} / Key #${keyIdx + 1}] — ${msg}`, errJson || errText, diagnoseHttpError(res.status, msg, modelId));
+                const err = new Error(msg); err.httpStatus = res.status; throw err;
+              }
+
+              markKeyResult(keyIdx, 'ok', '');
+              telemetry.phase = 'HEADERS OK'; telemetry.phaseKind = 'ok'; updateTelemetryUI();
+              hudStepTitle.textContent = `P${passNum} · HTTP 200 · Streaming live…`;
+              addLog('NET', `HTTP 200 OK · TTFB ${ttfb}ms · Key #${keyIdx + 1} · "${modelId}" · think=${curThink}`);
+
+              const stateStats = { lastThoughtLog: 0, firstCodeLogged: false, finishReason: '', lastUsage: null, continuationToken: null };
+              let emittedAny = await readSingleSseResponse(res, stateStats, onTextDelta);
+
+              // Native Gemini 4 multi-hop long decode (> 65,536 tokens)
+              let hop = 0;
+              while (stateStats.finishReason === 'CONTINUATION' && stateStats.continuationToken && hop < 8 && !userSignal.aborted) {
+                hop++;
+                addLog('STREAM', `Following native Gemini continuationToken hop #${hop}…`);
+                hudStepTitle.textContent = `P${passNum} · Long output hop #${hop}…`;
+                const contPayload = JSON.stringify({ ...payloadObj, continuationToken: stateStats.continuationToken });
+                stateStats.finishReason = '';
+                stateStats.continuationToken = null;
+                const contRes = await fetch(rawUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: contPayload, signal: userSignal });
+                if (!contRes.ok) {
+                  const ctErr = await contRes.text().catch(() => '');
+                  addLog('WARN', `continuationToken hop #${hop} failed (HTTP ${contRes.status}) — switching to step checkpoint handoff!`, ctErr.slice(0, 300));
+                  stateStats.finishReason = 'MAX_TOKENS';
+                  break;
+                }
+                const hopEmitted = await readSingleSseResponse(contRes, stateStats, onTextDelta);
+                if (hopEmitted) emittedAny = true;
+              }
+
+              if (stateStats.lastUsage) {
+                addLog('STREAM', `Usage: in=${stateStats.lastUsage.promptTokenCount ?? '?'} · out=${stateStats.lastUsage.candidatesTokenCount ?? '?'} · thought=${stateStats.lastUsage.thoughtsTokenCount ?? 0} · finish=${stateStats.finishReason || 'STOP'}`, stateStats.lastUsage);
+              }
+
+              if (!emittedAny) {
+                const e = new Error(`Model "${modelId}" returned empty text (finish=${stateStats.finishReason || '?'}).`);
+                e.httpStatus = 502; throw e;
+              }
+
+              return { keyIdx, modelId, finishReason: stateStats.finishReason || 'STOP', usage: stateStats.lastUsage };
+            } catch (err) {
+              clearTimeout(headersTimeout);
+              if (userSignal.aborted) throw new DOMException('Aborted', 'AbortError');
+              if (err.nonRetryable) throw err;
+
+              lastErr = timedOut ? new Error(`Timeout (${timeoutSec}s) on ${modelId}`) : err;
+              const st = err.httpStatus || 0;
+
+              // Properly categorize key health (NEVER mark key invalid on 503/500/502!)
+              if (st === 429) markKeyResult(keyIdx, 'limited', err.message);
+              else if (st === 401 || st === 403 || (st === 400 && /api[\s_-]?key|expired|invalid.*key/i.test(err.message))) markKeyResult(keyIdx, 'bad', err.message);
+              else if (st === 503 || st === 500 || st === 502) markKeyResult(keyIdx, 'ok', `Model ${st}`);
+
+              // Mid-stream network break after partial text? Hand completed steps to next key!
+              if (telemetry.codeChars > 400 && (timedOut || st === 0)) {
+                addLog('WARN', `Stream dropped after ${fmtBytes(telemetry.codeChars)} — handing completed steps to next API key!`);
+                return { keyIdx, modelId, finishReason: 'STREAM_DROP', usage: null };
+              }
+
+              // Auto-step-down unsupported thinkingLevel on HTTP 400
+              if (st === 400 && /thinking/i.test(err.message) && curThink !== 'default') {
+                const nextThink = curThink === 'xhigh' ? 'high' : (curThink === 'minimal' ? 'low' : 'default');
+                addLog('WARN', `Model "${modelId}" rejected thinkingLevel="${curThink}" — auto-falling back to "${nextThink}" and retrying!`);
+                curThink = nextThink;
+                attempt--;
+                continue;
+              }
+
+              // Auto-omit temperature if rejected on HTTP 400
+              if (st === 400 && /temperature/i.test(err.message) && !omitTemp) {
+                addLog('WARN', `Model "${modelId}" rejected temperature — omitting and retrying!`);
+                omitTemp = true;
+                attempt--;
+                continue;
+              }
+
+              // Auto-downgrade maxOutputTokens if rejected on HTTP 400
+              if (st === 400 && /maxoutputtokens|max_output_tokens|output.*token|exceeds|token limit/i.test(err.message) && maxOut > 8192) {
+                maxOut = maxOut > 65536 ? 65536 : (maxOut > 32768 ? 32768 : (maxOut > 16384 ? 16384 : 8192));
+                tokenOverride = maxOut;
+                addLog('WARN', `Auto-downgrading maxOutputTokens to ${maxOut} and retrying…`);
+                attempt--;
+                continue;
+              }
+
+              // Missing model? Jump straight to Backup Fallback Model!
+              if (st === 404) {
+                skipToNextModel = true;
+                break;
+              }
+
+              if (attempt < order.length - 1) {
+                toast(`Key #${keyIdx + 1} (${st || 'drop'}) → trying Key #${order[attempt + 1] + 1}`, 'warn', 2000);
+                continue;
+              }
+            } finally {
+              userSignal.removeEventListener('abort', onUserAbort);
+            }
+          }
+        }
+      }
+
+      telemetry.phase = 'ERROR'; telemetry.phaseKind = 'err'; updateTelemetryUI();
+      throw lastErr || new Error('All keys and fallback models failed.');
+    }
+
+    // ---------------------------------------------------------
+    // Build Turn Prompt Composer (Passes Full Built 3D Data Forward!)
+    // ---------------------------------------------------------
+    function buildTurnContents(session) {
+      const doneSteps = executedSteps.filter((s) => s.status === 'done');
+      const existingCodeAll = doneSteps.map((s) => `// @step: ${s.title}\n${s.code}\n// @end`).join('\n\n');
+      const existingCodeClipped = existingCodeAll.length > 58000 ? '// [...earlier steps omitted...]\n' + existingCodeAll.slice(-58000) : existingCodeAll;
+      const stateSummary = inspectStateSummary(procState);
+      const boxSummary = getSceneBoxSummary();
+      const parts = [];
+
+      if (session.pendingFix) {
+        const f = session.pendingFix;
+        parts.push({
+          text: `AUTO-REPAIR & CONTINUE REQUEST:
+Original user 3D goal: ${session.originalPrompt}
+
+ALREADY COMPLETED STEPS (LIVE ON root — DO NOT repeat or emit // @clear):
+${existingCodeClipped || '(none yet)'}
+
+LIVE state VARIABLES CURRENTLY DEFINED:
+${stateSummary}
+CURRENT SCENE BOUNDS: ${boxSummary}
+
+BROKEN STEP THAT FAILED:
+Step Name: ${f.title}
+Error: ${f.error}
+Broken Code:
+${f.code}
+
+INSTRUCTIONS:
+1. Emit the FIXED version of step "${f.title}" first (use state.* for shared variables from earlier steps!).
+2. Immediately continue emitting any remaining steps needed to finish the complete 3D model described in the original goal.
+3. End with // @complete after the final // @end.`
+        });
+      } else if (doneSteps.length > 0 && (session.continueCount > 0 || session.truncatedStepTitle || session.isRefine)) {
+        const modeLabel = session.truncatedStepTitle
+          ? `CONTINUATION AFTER OUTPUT TRUNCATION (cut off during step "${session.truncatedStepTitle}").`
+          : session.isRefine && session.continueCount === 0
+            ? `USER REFINEMENT REQUEST: ${session.originalPrompt}`
+            : `CONTINUATION REQUEST — finish remaining steps of the 3D model.`;
+        parts.push({
+          text: `${modeLabel}
+Original user 3D goal: ${session.originalPrompt}
+
+ALREADY COMPLETED & LIVE ON root (DO NOT repeat these steps and DO NOT emit // @clear!):
+${existingCodeClipped}
+
+LIVE state INVENTORY:
+${stateSummary}
+CURRENT SCENE BOUNDS: ${boxSummary}
+
+INSTRUCTIONS:
+- Start DIRECTLY from ${session.truncatedStepTitle ? `a clean, compact version of step "${session.truncatedStepTitle}"` : 'the next missing step'}.
+- Reuse existing state.* properties cleanly (check the LIVE state INVENTORY above!).
+- Keep code clean and compact so everything finishes cleanly.
+- End with // @complete after the final // @end.`
+        });
+      } else {
+        parts.push({ text: `Procedurally build in 3D: ${session.originalPrompt}` });
+      }
+
+      if (session.refImage) {
+        parts.push({ inlineData: { mimeType: session.refImage.mimeType, data: session.refImage.data } });
+      }
+
+      return [{ role: 'user', parts }];
+    }
+
+    // ---------------------------------------------------------
+    // Main Resilient Multi-Pass Live Build Orchestrator
+    // ---------------------------------------------------------
+    async function runBuildSession(session) {
+      if (settings.keys.length === 0) {
+        toast('Please add a Google Gemini API key first.', 'warn');
+        switchTab('settings'); setTimeout(() => $('api-key-input').focus(), 200);
+        return;
+      }
+
+      buildSession = session;
+      session.finished = false;
+      abortCtrl = new AbortController();
+      const signal = abortCtrl.signal;
+      setBuildingUI(true);
+      updateResumeButtons();
+      hudBar.classList.add('show'); hudBar.classList.remove('err', 'warn');
+
+      const maxContinuations = Math.max(1, Number(settings.maxContinuations) || 4);
+      const maxFixes = 3;
+
+      try {
+        while (!signal.aborted) {
+          const passNum = session.continueCount + session.fixCount + 1;
+          const isFixPass = !!session.pendingFix;
+          const turnType = isFixPass ? 'AUTO-FIX' : (executedSteps.length > 0 && (session.continueCount > 0 || session.truncatedStepTitle) ? 'CONTINUE' : (session.isRefine ? 'REFINE' : 'BUILD'));
+
+          addLog('SYS', `=== Pass #${passNum} [${turnType}] · ${executedSteps.filter((s) => s.status === 'done').length} built step(s) carried forward ===`);
+          hudStepTitle.textContent = isFixPass
+            ? `P${passNum} · Repairing "${session.pendingFix.title}"…`
+            : (turnType === 'CONTINUE' ? `P${passNum} · Continuing from ${executedSteps.length} steps…` : `Connecting to ${getActiveModelId()}…`);
+
+          const contents = buildTurnContents(session);
+          session.pendingFix = null;
+
+          let localBuffer = '';
+          let parsedCursor = 0;
+          const stepQueue = [];
+          let streamEnded = false;
+          let stepsExecutedThisTurn = 0;
+          let stepFailedThisTurn = null;
+
+          const executorPromise = (async () => {
+            while (!streamEnded || stepQueue.length > 0) {
+              if (signal.aborted) break;
+              if (stepQueue.length === 0) { await new Promise((r) => setTimeout(r, 35)); continue; }
+              const next = stepQueue.shift();
+              const stepObj = { id: `s_${Date.now()}_${executedSteps.length}`, title: next.title, code: next.code, status: 'running', error: '', meshesAdded: 0, ms: 0 };
+              executedSteps.push(stepObj);
+              stepsExecutedThisTurn++;
+              const ok = await executeProceduralStep(stepObj, Number(settings.pacingMs) || 0, !session.isRefine);
+              if (!ok) stepFailedThisTurn = stepObj;
+            }
+          })();
+
+          let resMeta;
+          try {
+            resMeta = await callGeminiStreamResilient(contents, signal, passNum, (delta) => {
+              localBuffer += delta;
+              rawStreamText += delta;
+              syncStreamUI();
+              const { steps, newCursor } = parseCompleteStepsFromBuffer(localBuffer, parsedCursor);
+              if (steps.length > 0) {
+                parsedCursor = newCursor;
+                for (const s of steps) {
+                  stepQueue.push(s);
+                  addLog('PROC', `Queued step: "${s.title}" (${s.code.length} chars)`);
+                }
+              }
+            });
+          } finally {
+            streamEnded = true;
+          }
+
+          await executorPromise;
+          if (signal.aborted) break;
+
+          const normalized = localBuffer.replace(/\r\n/g, '\n');
+          if (/\/\/\s*@complete\b/.test(normalized)) session.completedMarkerSeen = true;
+
+          const wasTruncated = resMeta.finishReason === 'MAX_TOKENS' || resMeta.finishReason === 'STREAM_DROP';
+          if (wasTruncated) {
+            const cutTitle = peekIncompleteStepTitle(normalized, parsedCursor);
+            session.truncatedStepTitle = cutTitle || 'next remaining step';
+            addLog('WARN', `Truncated output (${resMeta.finishReason}) — discarded incomplete "${session.truncatedStepTitle}". Keeping ${executedSteps.filter((s) => s.status === 'done').length} live steps!`);
+
+            if (settings.autoContinue && session.continueCount < maxContinuations) {
+              session.continueCount++;
+              hudBar.classList.add('warn');
+              hudStepTitle.textContent = `Output limit hit — handing off to next key (${session.continueCount}/${maxContinuations})…`;
+              toast(`Output truncated — auto-continuing on next key (${session.continueCount}/${maxContinuations})…`, 'warn', 2800);
+              await abortableSleep(900, signal);
+              continue;
+            }
+          } else {
+            session.truncatedStepTitle = '';
+            const remainder = parseTrailingFallbackStep(normalized, parsedCursor);
+            if (remainder) {
+              const stepObj = { id: `s_${Date.now()}_${executedSteps.length}`, title: remainder.title, code: remainder.code, status: 'running', error: '', meshesAdded: 0, ms: 0 };
+              executedSteps.push(stepObj);
+              stepsExecutedThisTurn++;
+              const ok = await executeProceduralStep(stepObj, Number(settings.pacingMs) || 0, !session.isRefine);
+              if (!ok) {
+                stepFailedThisTurn = stepObj;
+                if (stepObj.error.startsWith('SyntaxError')) executedSteps.pop();
+              }
+            }
+          }
+
+          // Mid-build Auto-Repair + Continue
+          if (settings.autoFix && stepFailedThisTurn && session.fixCount < maxFixes) {
+            session.fixCount++;
+            const idx = executedSteps.indexOf(stepFailedThisTurn);
+            if (idx >= 0) executedSteps.splice(idx, 1);
+            session.pendingFix = { title: stepFailedThisTurn.title, code: stepFailedThisTurn.code, error: stepFailedThisTurn.error };
+            lastFailedStep = null;
+            btnAutofix.style.display = 'none';
+            hudBar.classList.add('warn');
+            hudStepTitle.textContent = `Repairing "${session.pendingFix.title}" on next API key…`;
+            toast('Step error — circling to next API key to repair & finish…', 'warn', 2600);
+            await abortableSleep(900, signal);
+            continue;
+          }
+
+          // Smart continuation if STOP happened too early with < 2 meshes and no // @complete
+          const statsNow = computeSceneStats();
+          if (settings.autoContinue && !session.completedMarkerSeen && !wasTruncated && stepsExecutedThisTurn > 0 && statsNow.meshes < 2 && session.continueCount < maxContinuations) {
+            session.continueCount++;
+            addLog('WARN', `Stopped early (${statsNow.meshes} mesh) with no // @complete — auto-continuing on next key…`);
+            await abortableSleep(800, signal);
+            continue;
+          }
+
+          session.finished = true;
+          lastFailedStep = stepFailedThisTurn || null;
+          if (!lastFailedStep) btnAutofix.style.display = 'none';
+          if (session.refImage && !session.isRefine) clearReferenceImage();
+
+          if (!userMovedCamera && buildRoot.children.length > 0 && !session.isRefine) {
+            const box = computeBaseBoundingBox();
+            if (!box.isEmpty()) frameBoxGoal(box);
+          }
+
+          const stats = computeSceneStats();
+          if (stats.meshes > 0) {
+            telemetry.phase = 'DONE'; telemetry.phaseKind = 'ok';
+            hudStepTitle.textContent = `Complete — ${executedSteps.length} steps · ${stats.meshes} meshes`;
+            setStatus('Build Complete', 'ok');
+            toast(`Complete! Built ${stats.meshes} meshes across ${executedSteps.length} steps.`, 'ok', 3400);
+            setBuildMode('refine');
+          } else {
+            telemetry.phase = 'DONE (0 MESH)'; telemetry.phaseKind = 'warn';
+            hudStepTitle.textContent = 'Finished (0 meshes — tap Log)';
+            setStatus('Check Log', 'warn');
+            toast('No meshes created — tap Log bubble.', 'warn', 3600);
+          }
+          break;
+        }
+      } catch (err) {
+        if (err.name === 'AbortError') {
+          telemetry.phase = 'PAUSED'; telemetry.phaseKind = 'warn';
+          hudStepTitle.textContent = `Paused (${executedSteps.length} steps saved) — tap Resume`;
+          setStatus('Paused · Resume', 'warn');
+        } else {
+          hudBar.classList.add('err');
+          const kept = executedSteps.filter((s) => s.status === 'done').length;
+          hudStepTitle.textContent = `Paused: ${err.message.slice(0, 42)} (${kept} steps kept)`;
+          setStatus('Error · Tap Resume', 'err');
+          toast(`Paused after retries (${kept} steps kept). Tap Resume anytime.`, 'err', 5000);
+          addLog('ERR', `Build paused after exhausting retries/fallbacks: ${err.message}`, err, 'All built 3D steps and your reference image are kept in memory. Switch models or add keys, then tap Resume.');
+        }
+      } finally {
+        abortCtrl = null;
+        setBuildingUI(false);
+        codeEditorEl.value = executedSteps.map((s) => `// @step: ${s.title}\n${s.code}\n// @end`).join('\n\n') || rawStreamText;
+        renderStepList();
+        updateSceneMetrics();
+        updateResumeButtons();
+      }
+    }
+
+    async function startLiveBuild(userPromptOverride = null) {
+      if (isBuilding) {
+        abortBuild();
+        setStatus('Paused', 'warn');
+        toast('Build paused — tap Resume to continue from existing steps.', 'warn');
+        return;
+      }
+      const rawPrompt = userPromptOverride !== null ? userPromptOverride : promptInput.value.trim();
+      if (!rawPrompt && !refImage) { toast('Type a 3D description or upload a reference image.', 'warn'); return; }
+
+      const effectivePrompt = rawPrompt || 'Analyze the attached reference image carefully and procedurally build a faithful, richly detailed 3D model matching its silhouette, proportions, colors, and materials.';
+      const isRefine = buildMode === 'refine' && executedSteps.length > 0;
+
+      if (!isRefine) {
+        clearSceneRoot();
+        executedSteps = [];
+        rawStreamText = '';
+        lastFailedStep = null;
+        btnAutofix.style.display = 'none';
+        userMovedCamera = false;
+        camLerpGoal = null;
+      }
+
+      lastUserPrompt = effectivePrompt;
+      promptInput.value = '';
+      autoResizePrompt();
+
+      const session = {
+        originalPrompt: effectivePrompt,
+        refImage: refImage ? { ...refImage } : null,
+        isRefine,
+        completedMarkerSeen: false,
+        truncatedStepTitle: '',
+        pendingFix: null,
+        continueCount: 0,
+        fixCount: 0,
+        finished: false
+      };
+
+      await runBuildSession(session);
+    }
+
+    async function resumeIncompleteBuild() {
+      if (isBuilding) return;
+      if (!buildSession) { toast('No paused build to resume.', 'warn'); return; }
+      if (refImage && !buildSession.refImage) buildSession.refImage = { ...refImage };
+      buildSession.continueCount = 0;
+      buildSession.fixCount = 0;
+      if (lastFailedStep) {
+        buildSession.pendingFix = { title: lastFailedStep.title, code: lastFailedStep.code, error: lastFailedStep.error };
+        const idx = executedSteps.indexOf(lastFailedStep);
+        if (idx >= 0) executedSteps.splice(idx, 1);
+        lastFailedStep = null;
+      }
+      addLog('SYS', `Resuming build session from ${executedSteps.length} existing step(s)…`);
+      await runBuildSession(buildSession);
+    }
+
+    async function replayStepsLive(stepsToRun = null) {
+      const source = (stepsToRun || executedSteps).filter((s) => s.status !== 'err').map((s) => ({ title: s.title, code: s.code }));
+      if (source.length === 0) { toast('Nothing to replay yet.', 'warn'); return; }
+      if (isBuilding) abortBuild();
+      switchTab('builder');
+      isReplaying = true;
+      setBuildingUI(true);
+      clearSceneRoot();
+      executedSteps = [];
+      lastFailedStep = null;
+      btnAutofix.style.display = 'none';
+      userMovedCamera = false;
+      const speed = Number($('replay-speed').value) || 1;
+      const pace = Math.round((Number(settings.pacingMs) || 350) / speed);
+      hudBar.classList.add('show');
+      setStatus(`Replaying ${speed}x…`, 'busy');
+      addLog('PROC', `Replaying ${source.length} steps at ${speed}x…`);
+      try {
+        for (const item of source) {
+          if (!isReplaying) break;
+          const stepObj = { id: `r_${Date.now()}_${executedSteps.length}`, title: item.title, code: item.code, status: 'running', error: '', meshesAdded: 0, ms: 0 };
+          executedSteps.push(stepObj);
+          await executeProceduralStep(stepObj, pace, true);
+        }
+        telemetry.phase = 'IDLE'; telemetry.phaseKind = '';
+        hudStepTitle.textContent = `Replay Complete — ${executedSteps.length} steps`;
+        setStatus('Ready', 'ok');
+      } finally {
+        isReplaying = false;
+        setBuildingUI(false);
+      }
+    }
+
+    async function runEditorCode() {
+      const src = codeEditorEl.value.trim();
+      if (!src) { toast('Code editor is empty.', 'warn'); return; }
+      const { steps, newCursor, normalized } = parseCompleteStepsFromBuffer(src, 0);
+      const tail = parseTrailingFallbackStep(normalized, newCursor);
+      if (tail) steps.push(tail);
+      if (steps.length === 0) steps.push({ title: 'Custom Script', code: sanitizeStepCode(src) });
+      rawStreamText = src;
+      await replayStepsLive(steps);
+    }
+
+    // ---------------------------------------------------------
+    // UI Rendering
+    // ---------------------------------------------------------
+    function renderStepList() {
+      if (executedSteps.length === 0) {
+        stepListEl.innerHTML = `<div style="font-size:12.5px; color:var(--text-dim); text-align:center; padding:18px 8px;">No procedural steps executed yet. Start a build from the Builder tab.</div>`;
+        return;
+      }
+      stepListEl.innerHTML = executedSteps.map((s, idx) => `
+        <div class="step-item ${s.status === 'err' ? 'err' : s.status === 'running' ? 'running' : ''}" data-step-idx="${idx}">
+          <div class="step-head">
+            <div class="step-left"><span class="step-badge">#${idx + 1}</span><span class="step-name">${escapeHtml(s.title)}</span></div>
+            <span class="step-meta">${s.status === 'running' ? 'running…' : s.status === 'err' ? 'ERROR' : `+${s.meshesAdded}m · ${s.ms}ms`}</span>
+          </div>
+          <div class="step-body">${s.error ? `<div class="step-err-msg">${escapeHtml(s.error)}</div>` : ''}${escapeHtml(s.code)}</div>
+        </div>
+      `).join('');
+    }
+    stepListEl.addEventListener('click', (e) => { const h = e.target.closest('.step-head'); if (h) h.parentElement.classList.toggle('open'); });
+
+    function renderKeyList() {
+      normalizeKeyIndex();
+      const wrap = $('key-list');
+      if (settings.keys.length === 0) {
+        wrap.innerHTML = `<div style="font-size:12px; color:var(--text-dim); text-align:center; padding:14px 8px; border:1px dashed var(--border); border-radius:10px;">No API keys added yet. Paste your Gemini API key above.</div>`;
+        updateEmptyState(); return;
+      }
+      wrap.innerHTML = settings.keys.map((k, idx) => {
+        const isActive = idx === settings.activeKeyIndex;
+        const stClass = k.status === 'bad' ? 'bad' : k.status === 'limited' ? 'limited' : '';
+        const stLabel = k.status === 'bad' ? 'Invalid/Err' : k.status === 'limited' ? 'Rate Limited' : 'Ready';
+        return `
+          <div class="key-item ${isActive ? 'active' : ''} ${stClass}">
+            <div class="key-info">
+              <div class="key-top">
+                <span class="key-idx">#${idx + 1}</span>
+                <span class="key-label">${escapeHtml(k.label || `API Key ${idx + 1}`)}</span>
+                <span class="key-status ${stClass}">${isActive ? 'Next · ' : ''}${stLabel}</span>
+              </div>
+              <div class="key-mask">${escapeHtml(maskKey(k.key))} · ${k.uses || 0} calls${k.lastError ? ` · ${escapeHtml(k.lastError.slice(0, 38))}` : ''}</div>
+            </div>
+            <div class="key-actions">
+              <button class="icon-btn" data-act="use" data-idx="${idx}" title="Set Active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg></button>
+              <button class="icon-btn" data-act="test" data-idx="${idx}" title="Test Key"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></button>
+              <button class="icon-btn" data-act="del" data-idx="${idx}" title="Delete Key" style="color:var(--err);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg></button>
+            </div>
+          </div>`;
+      }).join('');
+      updateEmptyState();
+    }
+
+    $('key-list').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-act]'); if (!btn) return;
+      const idx = Number(btn.dataset.idx), act = btn.dataset.act, keyObj = settings.keys[idx]; if (!keyObj) return;
+      if (act === 'use') {
+        settings.activeKeyIndex = idx; saveSettings(); renderKeyList();
+        addLog('SYS', `Pinned active key to #${idx + 1}.`); toast(`Active key set to #${idx + 1}`, 'ok', 1800);
+      } else if (act === 'del') {
+        settings.keys.splice(idx, 1); normalizeKeyIndex(); saveSettings(); renderKeyList();
+        addLog('SYS', `Removed API key #${idx + 1}.`); toast('Key removed', 'info', 1800);
+      } else if (act === 'test') {
+        btn.disabled = true; const t0 = performance.now();
+        try {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=5&key=${encodeURIComponent(keyObj.key)}`);
+          const ms = Math.round(performance.now() - t0);
+          if (!res.ok) { const b = await res.json().catch(() => ({})); const err = new Error(b?.error?.message || `HTTP ${res.status}`); err.httpStatus = res.status; throw err; }
+          markKeyResult(idx, 'ok', ''); addLog('NET', `Key #${idx + 1} verified OK in ${ms}ms.`); toast(`Key #${idx + 1} is valid (${ms}ms)!`, 'ok', 2200);
+        } catch (err) {
+          markKeyResult(idx, err.httpStatus === 429 ? 'limited' : 'bad', err.message);
+          addLog('ERR', `Key #${idx + 1} test failed: ${err.message}`, err, diagnoseHttpError(err.httpStatus || 0, err.message));
+          toast(`Key #${idx + 1} failed: ${err.message}`, 'err', 3500);
+        } finally { btn.disabled = false; }
+      }
+    });
+
+    function renderModelSelect() {
+      const sel = $('model-select');
+      const fbSel = $('fallback-model-select');
+      const models = getFilteredModels();
+
+      if (models.length === 0) {
+        const cur = settings.selectedModel || 'gemini-4-hydrogen';
+        sel.innerHTML = `<option value="${escapeHtml(cur)}">${escapeHtml(cur)} (tap sync icon to fetch live)</option>`;
+        fbSel.innerHTML =
+          `<option value="auto" ${settings.fallbackModel === 'auto' ? 'selected' : ''}>Auto (best alternative model)</option>` +
+          `<option value="gemini-4-hydrogen" ${settings.fallbackModel === 'gemini-4-hydrogen' ? 'selected' : ''}>gemini-4-hydrogen</option>` +
+          `<option value="gemini-3.8-flash" ${settings.fallbackModel === 'gemini-3.8-flash' ? 'selected' : ''}>gemini-3.8-flash</option>` +
+          `<option value="none" ${settings.fallbackModel === 'none' ? 'selected' : ''}>None (stay on primary model)</option>`;
+        return;
+      }
+
+      sel.innerHTML = models.map((m) => `<option value="${escapeHtml(m.id)}" ${m.id === settings.selectedModel ? 'selected' : ''}>${escapeHtml(m.displayName || m.id)} (${escapeHtml(m.id)})</option>`).join('');
+      if (!models.some((m) => m.id === settings.selectedModel)) { settings.selectedModel = models[0].id; sel.value = settings.selectedModel; }
+
+      fbSel.innerHTML =
+        `<option value="auto" ${settings.fallbackModel === 'auto' ? 'selected' : ''}>Auto (best alternative synced model)</option>` +
+        `<option value="none" ${settings.fallbackModel === 'none' ? 'selected' : ''}>None (stay on primary model only)</option>` +
+        models.map((m) => `<option value="${escapeHtml(m.id)}" ${m.id === settings.fallbackModel ? 'selected' : ''}>${escapeHtml(m.displayName || m.id)} (${escapeHtml(m.id)})</option>`).join('');
+
+      telemetry.model = getActiveModelId();
+      updateTelemetryUI();
+    }
+
+    function updateTokenPresetHighlight() {
+      const val = getEffectiveMaxOutputTokens();
+      $('lbl-tokens-fmt').textContent = val.toLocaleString();
+      document.querySelectorAll('#token-presets .preset-chip').forEach((c) => {
+        c.classList.toggle('active', Number(c.dataset.tok) === val);
+      });
+    }
+
+    function renderSettingsControls() {
+      document.querySelectorAll('#rotation-mode button').forEach((b) => b.classList.toggle('active', b.dataset.rot === settings.rotationMode));
+      $('custom-model-input').value = settings.customModel || '';
+      $('sel-thinking').value = settings.thinkingLevel || 'default';
+      $('inp-max-tokens').value = getEffectiveMaxOutputTokens();
+      updateTokenPresetHighlight();
+      $('chk-all-models').checked = !!settings.showAllModels;
+      $('rng-retries').value = settings.maxRetryRounds || 3; $('lbl-retries').textContent = settings.maxRetryRounds || 3;
+      $('rng-cont').value = settings.maxContinuations || 4; $('lbl-cont').textContent = settings.maxContinuations || 4;
+      $('rng-pacing').value = settings.pacingMs; $('lbl-pacing').textContent = `${settings.pacingMs} ms`;
+      $('rng-timeout').value = settings.reqTimeoutSec || 90; $('lbl-timeout').textContent = `${settings.reqTimeoutSec || 90} s`;
+      $('rng-temp').value = settings.temperature; $('lbl-temp').textContent = Number(settings.temperature).toFixed(2);
+      $('sel-anim').value = settings.animStyle;
+      $('sel-env').value = settings.envPreset;
+      $('sel-img-res').value = String(settings.imgMaxSize);
+      $('chk-autofix').checked = !!settings.autoFix;
+      $('chk-autocont').checked = settings.autoContinue !== false;
+      renderKeyList();
+      renderModelSelect();
+      if (settings.models.length > 0) $('models-meta').textContent = `${settings.models.length} live models cached. Tap sync icon to refresh.`;
+      telemetry.thinking = settings.thinkingLevel || 'default';
+      telemetry.maxTok = getEffectiveMaxOutputTokens();
+      updateTelemetryUI();
+    }
+
+    // ---------------------------------------------------------
+    // Navigation & Mode Helpers
+    // ---------------------------------------------------------
+    function switchTab(tabName) {
+      document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
+      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${tabName}`));
+      if (tabName === 'builder') setTimeout(resizeRenderer, 20);
+    }
+
+    function setBuildMode(mode) {
+      buildMode = mode;
+      $('mode-new').classList.toggle('active', mode === 'new');
+      $('mode-refine').classList.toggle('active', mode === 'refine');
+      promptInput.placeholder = mode === 'refine' ? 'Add details or modify the current 3D model…' : 'Describe a 3D model or attach an image…';
+    }
+
+    function autoResizePrompt() {
+      promptInput.style.height = 'auto';
+      promptInput.style.height = `${Math.min(promptInput.scrollHeight, 108)}px`;
+    }
+
+    // ---------------------------------------------------------
+    // Event Wiring
+    // ---------------------------------------------------------
+    document.querySelectorAll('.nav-btn').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+    $('btn-goto-settings').addEventListener('click', () => { switchTab('settings'); setTimeout(() => $('api-key-input').focus(), 200); });
+    document.querySelectorAll('.sample-chip').forEach((chip) => chip.addEventListener('click', () => {
+      promptInput.value = chip.dataset.prompt; autoResizePrompt(); setBuildMode('new'); startLiveBuild();
+    }));
+
+    $('mode-new').addEventListener('click', () => setBuildMode('new'));
+    $('mode-refine').addEventListener('click', () => setBuildMode('refine'));
+
+    promptInput.addEventListener('input', autoResizePrompt);
+    promptInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !isMobile) { e.preventDefault(); startLiveBuild(); } });
+    promptInput.addEventListener('paste', (e) => {
+      for (const it of (e.clipboardData?.items || [])) {
+        if (it.type.startsWith('image/')) { const f = it.getAsFile(); if (f) processReferenceImage(f); break; }
+      }
+    });
+
+    $('btn-send').addEventListener('click', () => startLiveBuild());
+    hudResumeBtn.addEventListener('click', resumeIncompleteBuild);
+    btnResumeCode.addEventListener('click', () => { switchTab('builder'); resumeIncompleteBuild(); });
+    $('btn-upload-img').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => { if (e.target.files?.[0]) processReferenceImage(e.target.files[0]); });
+    $('btn-remove-img').addEventListener('click', clearReferenceImage);
+
+    const builderTab = $('tab-builder'), dropOverlay = $('drop-overlay');
+    let dragDepth = 0;
+    builderTab.addEventListener('dragenter', (e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); dragDepth++; dropOverlay.classList.add('show'); } });
+    builderTab.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
+    builderTab.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (dragDepth === 0) dropOverlay.classList.remove('show'); });
+    builderTab.addEventListener('drop', (e) => {
+      e.preventDefault(); dragDepth = 0; dropOverlay.classList.remove('show');
+      if (e.dataTransfer?.files?.[0]) processReferenceImage(e.dataTransfer.files[0]);
+    });
+
+    $('btn-reset-cam').addEventListener('click', () => { userMovedCamera = false; frameObject(buildRoot, false); });
+    $('btn-autorotate').addEventListener('click', (e) => {
+      controls.autoRotate = !controls.autoRotate; controls.autoRotateSpeed = 1.6;
+      e.currentTarget.classList.toggle('active', controls.autoRotate);
+    });
+    $('btn-export-top').addEventListener('click', exportGLB);
+    $('btn-export-glb').addEventListener('click', exportGLB);
+    $('btn-wireframe').addEventListener('click', (e) => {
+      wireframeEnabled = !wireframeEnabled;
+      e.currentTarget.classList.toggle('active', wireframeEnabled);
+      applyWireframeToScene(wireframeEnabled);
+    });
+    $('btn-grid').addEventListener('click', (e) => {
+      gridVisible = !gridVisible; gridHelper.visible = gridVisible;
+      e.currentTarget.classList.toggle('active', gridVisible);
+    });
+    $('btn-toggle-stream').addEventListener('click', (e) => {
+      e.currentTarget.classList.toggle('active', miniStream.classList.toggle('show'));
+    });
+    $('btn-replay-rail').addEventListener('click', () => replayStepsLive());
+    $('btn-replay-code').addEventListener('click', () => replayStepsLive());
+    $('btn-clear-scene').addEventListener('click', () => { clearAllBuild(); setBuildMode('new'); toast('Scene cleared', 'info', 1800); });
+    $('btn-copy-code').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(executedSteps.map((s) => `// @step: ${s.title}\n${s.code}\n// @end`).join('\n\n') || rawStreamText); toast('Copied!', 'ok', 2000); }
+      catch { toast('Copy blocked by browser.', 'warn'); }
+    });
+    $('btn-run-editor').addEventListener('click', runEditorCode);
+    btnAutofix.addEventListener('click', () => { switchTab('builder'); resumeIncompleteBuild(); });
+
+    $('btn-toggle-key-vis').addEventListener('click', () => {
+      const inp = $('api-key-input');
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    });
+    $('btn-add-key').addEventListener('click', () => {
+      const raw = $('api-key-input').value.trim(), labelBase = $('api-key-label').value.trim();
+      if (!raw) { toast('Enter an API key first.', 'warn'); return; }
+      const tokens = raw.split(/[\s,;]+/).map((t) => t.trim()).filter((t) => t.length >= 16);
+      if (tokens.length === 0) { toast('Invalid API key format.', 'warn'); return; }
+      let added = 0;
+      for (const tok of tokens) {
+        if (settings.keys.some((k) => k.key === tok)) continue;
+        settings.keys.push({
+          id: `k_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          key: tok,
+          label: labelBase ? (tokens.length > 1 ? `${labelBase} ${added + 1}` : labelBase) : `Key ${settings.keys.length + 1}`,
+          status: 'ok', uses: 0, lastError: ''
+        });
+        added++;
+      }
+      $('api-key-input').value = ''; $('api-key-label').value = '';
+      saveSettings(); renderKeyList();
+      if (added > 0) {
+        addLog('SYS', `Added ${added} API key(s) (total ${settings.keys.length}).`);
+        toast(`Added ${added} API key${added > 1 ? 's' : ''}!`, 'ok');
+        if (settings.models.length === 0) fetchLiveModels(true);
+      } else {
+        toast('Key already exists in your pool.', 'info');
+      }
+    });
+    $('btn-cycle-key').addEventListener('click', () => {
+      if (settings.keys.length < 2) { toast('Add at least 2 keys to circle between them.', 'warn'); return; }
+      settings.activeKeyIndex = (settings.activeKeyIndex + 1) % settings.keys.length;
+      saveSettings(); renderKeyList();
+      addLog('SYS', `Manually cycled to Key #${settings.activeKeyIndex + 1}.`);
+      toast(`Cycled to Key #${settings.activeKeyIndex + 1}`, 'ok', 1800);
+    });
+    document.querySelectorAll('#rotation-mode button').forEach((btn) => btn.addEventListener('click', () => {
+      settings.rotationMode = btn.dataset.rot; saveSettings(); renderSettingsControls();
+      addLog('SYS', `Key rotation mode: ${settings.rotationMode}.`);
+    }));
+
+    $('btn-fetch-models').addEventListener('click', () => fetchLiveModels(false));
+    $('model-select').addEventListener('change', (e) => {
+      settings.selectedModel = e.target.value; telemetry.model = getActiveModelId();
+      saveSettings(); updateTelemetryUI(); addLog('SYS', `Primary model: ${settings.selectedModel}`);
+      toast(`Primary: ${e.target.value}`, 'info', 1800);
+    });
+    $('fallback-model-select').addEventListener('change', (e) => {
+      settings.fallbackModel = e.target.value; saveSettings();
+      addLog('SYS', `Fallback model: ${settings.fallbackModel}`);
+      toast(`Fallback: ${e.target.value}`, 'info', 1800);
+    });
+    $('custom-model-input').addEventListener('input', (e) => {
+      settings.customModel = e.target.value.trim(); telemetry.model = getActiveModelId();
+      saveSettings(); updateTelemetryUI();
+    });
+
+    // Thinking Level dropdown
+    $('sel-thinking').addEventListener('change', (e) => {
+      settings.thinkingLevel = e.target.value;
+      telemetry.thinking = settings.thinkingLevel;
+      saveSettings(); updateTelemetryUI();
+      addLog('SYS', `Thinking level set to: ${settings.thinkingLevel}`);
+      toast(`Thinking: ${e.target.options[e.target.selectedIndex].text}`, 'info', 1800);
+    });
+
+    // Output Length numeric input + presets
+    $('inp-max-tokens').addEventListener('change', (e) => {
+      const clamped = clampMaxTokens(e.target.value);
+      e.target.value = clamped;
+      settings.maxOutputTokens = clamped;
+      telemetry.maxTok = clamped;
+      saveSettings(); updateTokenPresetHighlight(); updateTelemetryUI();
+      addLog('SYS', `Output length (maxOutputTokens) set to ${clamped.toLocaleString()}`);
+    });
+    $('inp-max-tokens').addEventListener('input', (e) => {
+      const raw = Number(e.target.value);
+      if (raw >= 1024 && raw <= 1048576) {
+        settings.maxOutputTokens = Math.round(raw);
+        telemetry.maxTok = settings.maxOutputTokens;
+        saveSettings(); updateTokenPresetHighlight(); updateTelemetryUI();
+      }
+    });
+    $('token-presets').addEventListener('click', (e) => {
+      const chip = e.target.closest('button[data-tok]'); if (!chip) return;
+      const val = clampMaxTokens(chip.dataset.tok);
+      settings.maxOutputTokens = val;
+      $('inp-max-tokens').value = val;
+      telemetry.maxTok = val;
+      saveSettings(); updateTokenPresetHighlight(); updateTelemetryUI();
+      addLog('SYS', `Output length preset: ${val.toLocaleString()}`);
+      toast(`Output length: ${val.toLocaleString()} tokens`, 'info', 1600);
+    });
+
+    $('chk-all-models').addEventListener('change', (e) => { settings.showAllModels = e.target.checked; saveSettings(); renderModelSelect(); });
+    $('rng-retries').addEventListener('input', (e) => { settings.maxRetryRounds = Number(e.target.value); $('lbl-retries').textContent = settings.maxRetryRounds; saveSettings(); });
+    $('rng-cont').addEventListener('input', (e) => { settings.maxContinuations = Number(e.target.value); $('lbl-cont').textContent = settings.maxContinuations; saveSettings(); });
+    $('rng-pacing').addEventListener('input', (e) => { settings.pacingMs = Number(e.target.value); $('lbl-pacing').textContent = `${settings.pacingMs} ms`; saveSettings(); });
+    $('rng-timeout').addEventListener('input', (e) => { settings.reqTimeoutSec = Number(e.target.value); $('lbl-timeout').textContent = `${settings.reqTimeoutSec} s`; saveSettings(); });
+    $('rng-temp').addEventListener('input', (e) => { settings.temperature = Number(e.target.value); $('lbl-temp').textContent = settings.temperature.toFixed(2); saveSettings(); });
+    $('sel-anim').addEventListener('change', (e) => { settings.animStyle = e.target.value; saveSettings(); });
+    $('sel-env').addEventListener('change', (e) => { settings.envPreset = e.target.value; applyEnvironmentPreset(settings.envPreset); saveSettings(); });
+    $('sel-img-res').addEventListener('change', (e) => { settings.imgMaxSize = Number(e.target.value); saveSettings(); });
+    $('chk-autofix').addEventListener('change', (e) => { settings.autoFix = e.target.checked; saveSettings(); });
+    $('chk-autocont').addEventListener('change', (e) => { settings.autoContinue = e.target.checked; saveSettings(); });
+
+    $('btn-reset-all').addEventListener('click', () => {
+      if (!confirm('Clear all saved API keys, cached models, and settings from this browser?')) return;
+      localStorage.removeItem(STORAGE_KEY);
+      settings = defaultSettings();
+      applyEnvironmentPreset(settings.envPreset);
+      renderSettingsControls();
+      clearAllBuild();
+      toast('All saved data cleared.', 'info');
+    });
+
+    // Init
+    renderSettingsControls();
+    updateEmptyState();
+    updateSceneMetrics();
+    telemetry.model = getActiveModelId();
+    updateTelemetryUI();
+  </script>
+</body>
+</html>
