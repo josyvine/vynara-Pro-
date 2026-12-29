@@ -48,13 +48,11 @@ func Start(authtoken string, domain string) error {
 		c()
 		return fmt.Errorf("ngrok agent init failed: %w", err)
 	}
-	opts := []ngrok.EndpointOption{
-		ngrok.WithUpstream("http://127.0.0.1:8080"),
-	}
+	var opts []ngrok.EndpointOption
 	if domain != "" {
 		opts = append(opts, ngrok.WithURL(domain))
 	}
-	fwd, err := agent.Forward(ctx, opts...)
+	fwd, err := agent.Forward(ctx, ngrok.WithUpstream("http://127.0.0.1:8080"), opts...)
 	if err != nil {
 		c()
 		_ = agent.Disconnect()
