@@ -34,6 +34,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -47,6 +48,9 @@ import kotlinx.serialization.json.put
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
+import java.lang.reflect.InvocationTargetException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -136,6 +140,13 @@ class VynaraServerService : Service() {
         serviceScope.launch {
             try {
                 startKtorServer(domain)
+                val localErr = verifyLocalServerReady()
+                if (localErr != null) {
+                    stepQueue.updateServiceState(false, "Local 8080 Failed", localErr)
+                    stopBridge()
+                    stopSelf()
+                    return@launch
+                }
                 updateNotification("MCP server active on 127.0.0.1:$LOCAL_PORT")
                 launchNgrokIfAvailable(domain)
             } catch (e: Exception) {
@@ -146,6 +157,36 @@ class VynaraServerService : Service() {
                 isStarting.set(false)
             }
         }
+    }
+
+    private suspend fun verifyLocalServerReady(): String? {
+        var lastError = "Unknown error"
+        repeat(10) {
+            var conn: HttpURLConnection? = null
+            try {
+                val url = URL("http://127.0.0.1:$LOCAL_PORT/health")
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 1000
+                    readTimeout = 1000
+                    useCaches = false
+                }
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    return null
+                }
+                lastError = "GET /health returned HTTP $code"
+            } catch (e: Exception) {
+                lastError = e.message ?: e::class.java.simpleName
+            } finally {
+                try {
+                    conn?.disconnect()
+                } catch (_: Exception) {
+                }
+            }
+            delay(300L)
+        }
+        return "Local server health check failed after 10 attempts: $lastError"
     }
 
     private fun startKtorServer(publicDomain: String) {
@@ -460,23 +501,46 @@ class VynaraServerService : Service() {
         }
 
         // Option B: Check if gomobile-generated tunnel.aar is linked.
-        val startedViaAar = tryStartOptionBTunnelAar(token, domain)
+        val (startedViaAar, detail) = tryStartOptionBTunnelAar(token, domain)
         if (startedViaAar) {
             tunnelAarActive = true
-            stepQueue.updateServiceState(true, "Connected", "Tunnel active via tunnel.aar → https://$domain/mcp")
-            updateNotification("Connected: https://$domain/mcp")
+            val liveBase = detail.trim().trimEnd('/').ifBlank { "https://$domain" }
+            stepQueue.updateServiceState(true, "Connected", "Tunnel active -> $liveBase/mcp")
+            updateNotification("Connected: $liveBase/mcp")
+            serviceScope.launch {
+                delay(3000L)
+                if (!tunnelAarActive) return@launch
+                val logs = redactSecrets(readOptionBTunnelLogs(), token)
+                if (logs.contains("STOPPED", ignoreCase = true) ||
+                    logs.contains("disconnected", ignoreCase = true)
+                ) {
+                    val tail = logs.lines().filter { it.isNotBlank() }.takeLast(3).joinToString(" | ")
+                    stepQueue.updateServiceState(true, "Tunnel Warn", tail.ifBlank { "Tunnel reported disconnect." }.take(220))
+                    updateNotification("Tunnel warning — check LOG")
+                }
+            }
             return
         }
 
         // Option A: Check for nativeLibraryDir/libngrok.so.
         val binFile = File(applicationInfo.nativeLibraryDir, "libngrok.so")
         if (!binFile.exists() || !binFile.canExecute()) {
-            stepQueue.updateServiceState(
-                running = true,
-                phase = "Local Only",
-                lastLog = "Ktor active on 127.0.0.1:$LOCAL_PORT. Package libngrok.so or tunnel.aar to enable built-in ngrok."
-            )
-            updateNotification("Local MCP active (no ngrok binary packaged)")
+            if (detail != "NO_TUNNEL_AAR") {
+                val safeDetail = redactSecrets(detail, token).take(220)
+                stepQueue.updateServiceState(
+                    running = true,
+                    phase = "Tunnel Error",
+                    lastLog = "tunnel.aar failed: $safeDetail"
+                )
+                updateNotification("Tunnel error (local MCP active)")
+            } else {
+                stepQueue.updateServiceState(
+                    running = true,
+                    phase = "Local Only",
+                    lastLog = "Ktor active on 127.0.0.1:$LOCAL_PORT. Package libngrok.so or tunnel.aar to enable built-in ngrok."
+                )
+                updateNotification("Local MCP active (no ngrok binary packaged)")
+            }
             return
         }
 
@@ -545,14 +609,33 @@ class VynaraServerService : Service() {
         }
     }
 
-    private fun tryStartOptionBTunnelAar(token: String, domain: String): Boolean {
+    private fun tryStartOptionBTunnelAar(token: String, domain: String): Pair<Boolean, String> {
         return try {
             val clazz = Class.forName("tunnel.Tunnel")
-            val method = clazz.getMethod("start", String::class.java, String::class.java)
-            method.invoke(null, token, domain)
-            true
+            val method = clazz.getMethod("startWithURL", String::class.java, String::class.java)
+            val result = method.invoke(null, token, domain) as? String
+            true to result.orEmpty()
+        } catch (_: ClassNotFoundException) {
+            false to "NO_TUNNEL_AAR"
+        } catch (e: InvocationTargetException) {
+            val cause = e.targetException ?: e
+            val errMsg = cause.message ?: cause::class.java.simpleName
+            val logTail = readOptionBTunnelLogs().lines().filter { it.isNotBlank() }.takeLast(3).joinToString(" | ")
+            false to listOf(errMsg, logTail).filter { it.isNotBlank() }.joinToString(" ")
+        } catch (t: Throwable) {
+            val errMsg = t.message ?: t::class.java.simpleName
+            val logTail = readOptionBTunnelLogs().lines().filter { it.isNotBlank() }.takeLast(3).joinToString(" | ")
+            false to listOf(errMsg, logTail).filter { it.isNotBlank() }.joinToString(" ")
+        }
+    }
+
+    private fun readOptionBTunnelLogs(): String {
+        return try {
+            val clazz = Class.forName("tunnel.Tunnel")
+            val method = clazz.getMethod("getLogs")
+            (method.invoke(null) as? String).orEmpty()
         } catch (_: Throwable) {
-            false
+            ""
         }
     }
 
