@@ -2711,6 +2711,10 @@ INSTRUCTIONS:
     window.__vynaraOnBridgeStatus = function (st) {
       if (!st) return;
       bridgeRunning = !!st.running;
+      if (st.lastLog && st.lastLog !== window.__vynaraLastBridgeLog) {
+        window.__vynaraLastBridgeLog = st.lastLog;
+        addLog(/error|failed|warn|stopped/i.test((st.phase || '') + ' ' + st.lastLog) ? 'WARN' : 'NET', `Mode 2 [${st.phase || 'Bridge'}]: ${st.lastLog}`);
+      }
       const statusLine = $('mcp-status-line');
       const statusPill = $('mcp-status-pill');
       const lastLogEl = $('mcp-last-log');
