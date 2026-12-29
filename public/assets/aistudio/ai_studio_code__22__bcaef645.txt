@@ -1,0 +1,93 @@
+TASK: Apply ONLY the following surgical fixes to these EXACT 8 files in my Vynara Pro Android project (package: com.vineyard.vynaraPro.app).
+
+STRICT RULES (DO NOT BREAK):
+1. Do NOT alter, remove, refactor, or rename ANY existing Mode 1 Gemini API key logic, UI layout, CSS, Three.js viewer, GLB export, GPU settings, Help screens, XML files, keystore config, native-lib.cpp, CMakeLists.txt, McpHandler.kt, VynaraAppFunctionService.kt, VynaraApp.kt, or MainActivity.kt.
+2. Do NOT use com.example or change my package name (com.vineyard.vynaraPro.app).
+3. Do NOT truncate or omit any lines with placeholders like "// ... existing code ..." — when returning an updated file, return the COMPLETE file verbatim with ONLY the listed fixes applied (send 1–2 files per message if needed so nothing gets cut off!).
+4. Keep every existing public method signature and behavior intact unless a fix below explicitly specifies a change.
+
+=== THE 8 FILES TO FIX & EXACT CHANGES ===
+
+1. .github/workflows/build_and_release.yml
+   WHY: No ngrok engine is currently compiled into the APK, so Mode 2 always falls back to "Local Only".
+   FIX:
+   - Add Go setup (actions/setup-go) and gomobile init/bind step BEFORE the Gradle build step to compile tunnel/tunnel.go into app/libs/tunnel.aar.
+   - Make sure ANDROID_NDK_HOME points to the installed NDK (28.0.12433566) before running gomobile.
+   - Compile with:
+     gomobile bind -target=android/arm64,android/arm -androidapi=29 -ldflags="-extldflags=-Wl,-z,max-page-size=16384" -o ../app/libs/tunnel.aar .
+     (run from tunnel/, or adjust path cleanly).
+   - Keep ALL existing steps unchanged (Three.js r170 download, NDK/CMake setup, signing/keystore logic, build commands, and the llvm-objdump 16 KB alignment check — which will also verify libgojni.so inside the .aab).
+
+2. app/build.gradle.kts
+   WHY: tunnel.aar dependency is currently commented out.
+   FIX:
+   - Uncomment: implementation(files("libs/tunnel.aar"))
+   - Keep packaging { jniLibs { useLegacyPackaging = false } }, minSdk = 29, targetSdk = 36, compileSdk = 37, keystore signingConfigs, AppFunctions 1.0.0, Ktor, CMake/NDK, and all other dependencies completely UNCHANGED.
+
+3. app/proguard-rules.pro
+   WHY: Release builds run R8 (isMinifyEnabled = true), and VynaraServerService.kt invokes tunnel.Tunnel via reflection — without keep rules, R8 strips it and Mode 2 breaks back to "Local Only".
+   FIX:
+   - Add ONLY these two keep rules:
+     -keep class tunnel.** { *; }
+     -keep class go.** { *; }
+   - Keep all existing rules and -assumenosideeffects untouched.
+
+4. tunnel/tunnel.go
+   WHY: Stop() currently closes fwd asynchronously inside a goroutine and never calls agent.Close(), which can leave the ngrok domain briefly locked (ERR_NGROK_334) on a fast Stop -> Start.
+   FIX:
+   - Keep the EXACT exported Go API expected by VynaraServerService.kt:
+     - Start(authtoken, domain string) error (hardcodes upstream "http://127.0.0.1:8080", returns immediately after agent.Forward succeeds — do NOT block on Wait()).
+     - Stop()
+   - Store both agent and fwd (and cancel fn) under mu (sync.Mutex).
+   - Inside Start(): cleanly stop/close any prior session first before creating a new agent/forwarder.
+   - Inside Stop(): grab and nil out fwd, agent, and cancel under mu, call cancel(), then synchronously close fwd (if non-nil) and agent (if non-nil) outside the lock so the ngrok endpoint releases immediately before Start() can be called again.
+
+5. app/src/main/java/com/vineyard/vynaraPro/app/VynaraServerService.kt
+   WHY: Multiple Mode 2 startup, log-parsing, lifecycle, and OAuth debugging bugs.
+   FIX (keep all routes, OAuth/PKCE/DCR logic, HTML consent escaping, notification action, and FOREGROUND_SERVICE_TYPE_SPECIAL_USE untouched):
+   - Guard startBridge() with an AtomicBoolean (isStarting) so rapid double-tapping Start cannot launch two Ktor servers (BindException: Address already in use). Always reset it safely in finally / stopBridge().
+   - For Option A (libngrok.so) log parsing: stop using raw substring checks for "error"/"ERR" (healthy ngrok JSON lines contain "err":null and trigger false "Tunnel Warn"). Parse each line as JSON (kotlinx.serialization.json) and treat it as warn/error ONLY if lvl is "eror"/"error"/"crit" or the "err" field is non-null (fallback to plain text check only if line is not valid JSON).
+   - For Option A (libngrok.so) connection status: start in phase "Connecting..." after ProcessBuilder(...).start() instead of immediately marking "Connected". Switch to "Connected" only when ngrok logs "started tunnel" (or info log containing the assigned tunnel url=).
+   - For Option A (libngrok.so) Android 10 compatibility & clean stop: set env["HOME"] = filesDir.absolutePath and env["XDG_CONFIG_HOME"] = filesDir.absolutePath on ProcessBuilder; in stopBridge(), call destroy(), wait briefly, and call destroyForcibly() if still alive.
+   - Add redacted route-hit logging (Log.d("VynaraMCP", ...) — e.g. method + path + status) on /.well-known/*, /register, /authorize, /token, and /mcp so Mode 2 OAuth handshakes are debuggable. NEVER log raw authtokens, PINs, client secrets, auth codes, PKCE verifiers, or Bearer tokens.
+   - In POST /register (RFC 7591): if validUris is empty after filtering, return HTTP 400 JSON error ("error":"invalid_redirect_uri") instead of creating a client with an empty redirectUris list.
+   - Explicitly handle GET /mcp -> 405 Method Not Allowed and DELETE /mcp -> 204 No Content (or 405) for clean MCP StreamableHTTP 2025-11-25 probes.
+
+6. app/src/main/java/com/vineyard/vynaraPro/app/OAuthStore.kt
+   WHY: saveTokens() currently mixes access tokens and 180-day refresh tokens in a single list capped by takeLast(40) — after ~20–39 refreshes, old valid refresh tokens get silently evicted and disconnect Gemini Tasks. Also silent plaintext fallback hides Keystore failures on Android 10 OEM devices.
+   FIX (keep all encryption, salted SHA-256 PIN/secret checks, constant-time comparisons, PKCE S256, auth codes, token TTLs, and public signatures intact):
+   - In saveTokens(): filter/trim access tokens and refresh tokens SEPARATELY:
+     - Keep non-expired refresh tokens (do NOT let newly created access tokens evict valid refresh tokens; cap access tokens separately e.g. last 40, and only prune expired refresh tokens or cap separately at a generous limit).
+   - In createEncryptedPrefs(): if EncryptedSharedPreferences.create() fails and falls back to vynara_oauth_fallback_prefs (MODE_PRIVATE), log a clear Log.w("VynaraOAuth", ...) warning and expose a read-only flag (e.g. val isUsingUnencryptedFallback: Boolean) so the fallback is never silent.
+
+7. app/src/main/java/com/vineyard/vynaraPro/app/BuildStepQueue.kt
+   WHY: invokeWebViewIfReady() returns null for both detached WebView AND 20s timeout — causing slow live steps to be re-queued as executed = false and run a second time later. Also clearScene() during replay can race with stateCache updates.
+   FIX (keep file persistence at filesDir/vynara_step_queue.json, CompletableDeferred design, all public signatures, and Mode 2/3 shared behavior intact):
+   - Use a small sealed class/result inside invokeWebViewIfReady() distinguishing:
+     - Detached (webViewDispatch == null -> genuinely closed -> persist/queue with executed = false for replay)
+     - TimedOut (WebView IS attached, withTimeoutOrNull(20_000L) expired -> do NOT re-queue; return ok = false, queued = false, error = "Step timed out after 20s — simplify this step and retry.")
+     - Responded(result)
+   - Add an AtomicLong sceneGeneration counter incremented on clearScene(). In replayPendingStepsToWebView(), capture the generation at start and abort/skip updating stale step flags if sceneGeneration changes mid-replay.
+
+8. app/src/main/assets/index.html — SPLIT INTO 3 FILES + 4 SMALL FIXES
+   SPLIT RULE (MUST divide into EXACTLY 3 files under app/src/main/assets/ — ZERO changes to any existing logic, functions, CSS, or features):
+   - Part 1: app/src/main/assets/index.html
+     -> HTML markup + <script type="importmap"> (KEEP importmap BEFORE the module script!) + <link rel="stylesheet" href="./styles.css" /> + <script type="module" src="./app.js"></script>. Remove inline <style> and inline <script> bodies after moving them verbatim.
+   - Part 2: app/src/main/assets/styles.css
+     -> Exact <style> contents moved verbatim (no changes).
+   - Part 3: app/src/main/assets/app.js
+     -> Exact <script type="module"> contents moved verbatim, with ONLY the 4 Mode 2 fixes below applied.
+   (Relative paths ./styles.css and ./app.js work natively with MainActivity's WebViewAssetLoader — no Kotlin change needed.)
+
+   4 SURGICAL FIXES (inside index.html / app.js):
+   - In index.html: change #mcp-redirect-uri placeholder from "https://oauth.example.com/callback" to "https://oauth-redirect.googleusercontent.com/...".
+   - In app.js: add optional 4th parameter to executeProceduralStep(stepObj, paceMs = 0, allowAutoFrame = true, isMcpStep = false). Keep default false so ALL Mode 1 callers behave identically. Inside catch (err), only set lastFailedStep, show btnAutofix, and update badgeCode error class when !isMcpStep; update the addLog hint when isMcpStep is true ("Returned error to Gemini Tasks so it can repair and resend this step."). In window.__vynaraMcpBridge.runStep(title, code), pass true as the 4th argument.
+   - In app.js: in window.__vynaraMcpBridge.finishBuild(), call snapAllAnimations(); right before checking buildRoot.children.length / calling frameObject(buildRoot, false) so mid-animation final meshes frame properly.
+   - In app.js: track bridgePreClientIdCached and bridgePreRedirectUriCached inside refreshNativeBridgeConfig(). Extract saveBridgeConfigFromInputs(silent = false) used by:
+     - btn-mcp-save -> calls saveBridgeConfigFromInputs(false)
+     - btn-mcp-toggle (when !bridgeRunning) -> if any Mode 2 input has unsaved text (token/pin/secret non-empty OR domain/clientId/redirectUri differs from cached values), call saveBridgeConfigFromInputs(true) first and abort startBridge() if saving fails.
+     Also fix btn-mcp-copy-url from .replace(/^https?:\/\//, '').replace(/\/+$/, '') to .replace(/^https?:\/\//i, '').replace(/\/.*$/, '') so pasted URLs ending in /mcp never copy as /mcp/mcp.
+
+=== OUTPUT FORMAT ===
+Give me the updated files cleanly without truncation (do 1–2 files per message if needed, and output the 3 split asset files — index.html, styles.css, app.js — separately in full so nothing is cut off).
+End with a short checklist to verify the build + Mode 2 test on Android 10.
