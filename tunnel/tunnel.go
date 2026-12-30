@@ -26,6 +26,9 @@ var (
 	cancel      context.CancelFunc
 	activeFwd   ngrok.EndpointForwarder
 	activeAgent ngrok.Agent
+	activeURL   string
+	online      bool
+	sessionID   uint64
 
 	logMu  sync.Mutex
 	logBuf strings.Builder
@@ -89,6 +92,23 @@ func GetLogs() string {
 	return logBuf.String()
 }
 
+// IsOnline reports whether the active ngrok forwarder is currently connected and forwarding.
+func IsOnline() bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return online && activeFwd != nil
+}
+
+// GetActiveURL returns the currently bound ngrok URL if online, or empty string otherwise.
+func GetActiveURL() string {
+	mu.Lock()
+	defer mu.Unlock()
+	if !online {
+		return ""
+	}
+	return activeURL
+}
+
 func closeSession(c context.CancelFunc, f ngrok.EndpointForwarder, a ngrok.Agent) {
 	if c != nil {
 		c()
@@ -117,6 +137,11 @@ func StartWithURL(authtoken string, domain string) (string, error) {
 	resetLogs()
 	appendLog("START: initializing ngrok agent")
 
+	mu.Lock()
+	sessionID++
+	mySid := sessionID
+	mu.Unlock()
+
 	ctx, c := context.WithCancel(context.Background())
 	logger := slog.New(slog.NewTextHandler(ringLogWriter{}, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
@@ -124,16 +149,38 @@ func StartWithURL(authtoken string, domain string) (string, error) {
 
 	agent, err := ngrok.NewAgent(
 		ngrok.WithAuthtoken(authtoken),
+		ngrok.WithHeartbeatInterval(10*time.Second),
+		ngrok.WithHeartbeatTolerance(15*time.Second),
 		ngrok.WithLogger(logger),
 		ngrok.WithEventHandler(func(e ngrok.Event) {
 			switch v := e.(type) {
 			case *ngrok.EventAgentConnectSucceeded:
+				mu.Lock()
+				if sessionID == mySid && activeFwd != nil {
+					online = true
+				}
+				mu.Unlock()
 				appendLog("EVENT: agent connect succeeded")
 			case ngrok.EventAgentConnectSucceeded:
+				mu.Lock()
+				if sessionID == mySid && activeFwd != nil {
+					online = true
+				}
+				mu.Unlock()
 				appendLog("EVENT: agent connect succeeded")
 			case *ngrok.EventAgentDisconnected:
+				mu.Lock()
+				if sessionID == mySid {
+					online = false
+				}
+				mu.Unlock()
 				appendLog(fmt.Sprintf("EVENT: agent disconnected: %v", v.Error))
 			case ngrok.EventAgentDisconnected:
+				mu.Lock()
+				if sessionID == mySid {
+					online = false
+				}
+				mu.Unlock()
 				appendLog(fmt.Sprintf("EVENT: agent disconnected: %v", v.Error))
 			}
 		}),
@@ -176,15 +223,27 @@ func StartWithURL(authtoken string, domain string) (string, error) {
 	appendLog(fmt.Sprintf("FORWARDING: %s -> http://127.0.0.1:8080", boundURL))
 
 	mu.Lock()
-	cancel = c
-	activeFwd = fwd
-	activeAgent = agent
+	if sessionID == mySid {
+		cancel = c
+		activeFwd = fwd
+		activeAgent = agent
+		activeURL = boundURL
+		online = true
+	}
 	mu.Unlock()
 
-	go func(f ngrok.EndpointForwarder) {
+	go func(f ngrok.EndpointForwarder, sid uint64) {
 		<-f.Done()
+		mu.Lock()
+		if sessionID == sid {
+			online = false
+			activeFwd = nil
+			activeAgent = nil
+			activeURL = ""
+		}
+		mu.Unlock()
 		appendLog("ENDPOINT STOPPED")
-	}(fwd)
+	}(fwd, mySid)
 
 	return boundURL, nil
 }
@@ -192,10 +251,13 @@ func StartWithURL(authtoken string, domain string) (string, error) {
 // Stop tears down the active ngrok forwarder and agent synchronously so the domain releases immediately.
 func Stop() {
 	mu.Lock()
+	sessionID++
 	c, f, a := cancel, activeFwd, activeAgent
 	cancel = nil
 	activeFwd = nil
 	activeAgent = nil
+	activeURL = ""
+	online = false
 	mu.Unlock()
 	closeSession(c, f, a)
 }
