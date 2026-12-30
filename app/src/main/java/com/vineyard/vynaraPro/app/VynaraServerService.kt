@@ -5,10 +5,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -32,9 +35,11 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -71,6 +76,9 @@ class VynaraServerService : Service() {
     private var ktorServer: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
     private var ngrokProcess: Process? = null
     private var tunnelAarActive = false
+    private var watchdogJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private val isStarting = AtomicBoolean(false)
 
     override fun onCreate() {
@@ -136,6 +144,7 @@ class VynaraServerService : Service() {
             return
         }
 
+        acquireWakeLocks()
         stepQueue.updateServiceState(true, "Starting", "Binding Ktor CIO to 127.0.0.1:$LOCAL_PORT…")
         serviceScope.launch {
             try {
@@ -193,6 +202,19 @@ class VynaraServerService : Service() {
         val publicBase = "https://$publicDomain"
         val server = embeddedServer(CIO, host = "127.0.0.1", port = LOCAL_PORT) {
             routing {
+                get("/") {
+                    val body = buildJsonObject {
+                        put("app", "Vynara Pro")
+                        put("ok", true)
+                        put("endpoints", buildJsonArray {
+                            add(kotlinx.serialization.json.JsonPrimitive("/health"))
+                            add(kotlinx.serialization.json.JsonPrimitive("/mcp"))
+                            add(kotlinx.serialization.json.JsonPrimitive("/.well-known/oauth-protected-resource/mcp"))
+                        })
+                    }.toString()
+                    call.respondText(body, ContentType.Application.Json)
+                }
+
                 get("/health") {
                     val body = buildJsonObject {
                         put("ok", true)
@@ -507,18 +529,7 @@ class VynaraServerService : Service() {
             val liveBase = detail.trim().trimEnd('/').ifBlank { "https://$domain" }
             stepQueue.updateServiceState(true, "Connected", "Tunnel active -> $liveBase/mcp")
             updateNotification("Connected: $liveBase/mcp")
-            serviceScope.launch {
-                delay(3000L)
-                if (!tunnelAarActive) return@launch
-                val logs = redactSecrets(readOptionBTunnelLogs(), token)
-                if (logs.contains("STOPPED", ignoreCase = true) ||
-                    logs.contains("disconnected", ignoreCase = true)
-                ) {
-                    val tail = logs.lines().filter { it.isNotBlank() }.takeLast(3).joinToString(" | ")
-                    stepQueue.updateServiceState(true, "Tunnel Warn", tail.ifBlank { "Tunnel reported disconnect." }.take(220))
-                    updateNotification("Tunnel warning — check LOG")
-                }
-            }
+            startTunnelWatchdog(token, domain)
             return
         }
 
@@ -609,6 +620,52 @@ class VynaraServerService : Service() {
         }
     }
 
+    private fun startTunnelWatchdog(token: String, domain: String) {
+        watchdogJob?.cancel()
+        watchdogJob = serviceScope.launch {
+            var retryAttempt = 0
+            while (isActive && tunnelAarActive && ktorServer != null) {
+                delay(4000L)
+                if (!isActive || !tunnelAarActive || ktorServer == null) break
+
+                val online = isOptionBTunnelOnline()
+                if (online) {
+                    retryAttempt = 0
+                    continue
+                }
+
+                val logs = redactSecrets(readOptionBTunnelLogs(), token)
+                val lastReason = logs.lines().lastOrNull { it.isNotBlank() }.orEmpty().ifBlank { "endpoint disconnected" }
+                stepQueue.updateServiceState(
+                    running = true,
+                    phase = "Reconnecting…",
+                    lastLog = "Tunnel dropped (${lastReason.take(100)}) — reconnecting…"
+                )
+                updateNotification("Tunnel dropped — reconnecting…")
+
+                val backoffMs = when (retryAttempt) {
+                    0 -> 3000L
+                    1 -> 6000L
+                    else -> 10000L
+                }
+                retryAttempt++
+                delay(backoffMs)
+                if (!isActive || !tunnelAarActive || ktorServer == null) break
+
+                val (restarted, newDetail) = tryStartOptionBTunnelAar(token, domain)
+                if (restarted && isOptionBTunnelOnline()) {
+                    retryAttempt = 0
+                    val liveBase = newDetail.trim().trimEnd('/').ifBlank { "https://$domain" }
+                    stepQueue.updateServiceState(true, "Connected", "Tunnel reconnected -> $liveBase/mcp")
+                    updateNotification("Connected: $liveBase/mcp")
+                } else {
+                    val safeErr = redactSecrets(newDetail, token).take(160)
+                    stepQueue.updateServiceState(true, "Tunnel Warn", "Reconnect failed: $safeErr")
+                }
+            }
+        }
+    }
+
     private fun tryStartOptionBTunnelAar(token: String, domain: String): Pair<Boolean, String> {
         return try {
             val clazz = Class.forName("tunnel.Tunnel")
@@ -626,6 +683,19 @@ class VynaraServerService : Service() {
             val errMsg = t.message ?: t::class.java.simpleName
             val logTail = readOptionBTunnelLogs().lines().filter { it.isNotBlank() }.takeLast(3).joinToString(" | ")
             false to listOf(errMsg, logTail).filter { it.isNotBlank() }.joinToString(" ")
+        }
+    }
+
+    private fun isOptionBTunnelOnline(): Boolean {
+        return try {
+            val clazz = Class.forName("tunnel.Tunnel")
+            val method = clazz.getMethod("isOnline")
+            (method.invoke(null) as? Boolean) ?: false
+        } catch (_: NoSuchMethodException) {
+            // Backward compatibility if an older tunnel.aar lacks isOnline()
+            true
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -648,8 +718,56 @@ class VynaraServerService : Service() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun acquireWakeLocks() {
+        try {
+            if (wakeLock == null) {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VynaraPro::BridgeWakeLock").apply {
+                    setReferenceCounted(false)
+                }
+            }
+            if (wakeLock?.isHeld == false) {
+                wakeLock?.acquire(4 * 60 * 60 * 1000L)
+            }
+        } catch (e: SecurityException) {
+            Log.w(TAG, "WAKE_LOCK permission missing for PowerManager lock: ${e.message}")
+        } catch (_: Exception) {
+        }
+
+        try {
+            if (wifiLock == null) {
+                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                val mode = WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                wifiLock = wm.createWifiLock(mode, "VynaraPro::BridgeWifiLock").apply {
+                    setReferenceCounted(false)
+                }
+            }
+            if (wifiLock?.isHeld == false) {
+                wifiLock?.acquire()
+            }
+        } catch (e: SecurityException) {
+            Log.w(TAG, "WAKE_LOCK permission missing for WifiLock: ${e.message}")
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseWakeLocks() {
+        try {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        } catch (_: Exception) {
+        }
+        try {
+            if (wifiLock?.isHeld == true) wifiLock?.release()
+        } catch (_: Exception) {
+        }
+    }
+
     private fun stopBridge() {
         isStarting.set(false)
+        watchdogJob?.cancel()
+        watchdogJob = null
+        releaseWakeLocks()
         try {
             val proc = ngrokProcess
             ngrokProcess = null
